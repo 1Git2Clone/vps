@@ -76,6 +76,8 @@ in
       # gets an id for the same reason caddy does: something on the host has to
       # own that directory, and it must not be root.
       pages-hook = 2;
+      # Retired with Horizon on 2026-12-08. Kept so the horizon group still owns
+      # the data left in /var/lib/horizon, and so 3 is never handed out again.
       horizon = 3;
     };
 

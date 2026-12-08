@@ -28,7 +28,6 @@
   - [World 5: Gemstones Classic](minecraft/worlds/mc5.md)
 - [How the servers are set up](minecraft/servers.md)
 - [Working on the packs](minecraft/packs.md)
-- [Horizon trial server](minecraft/horizon.md)
 
 # Operations
 

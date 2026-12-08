@@ -91,7 +91,7 @@ let
   #
   # Roughly 3x what each used on 2026-11-08, with room for its known spikes
   # (forgejo packing a clone, navidrome scanning, tempo compacting). The worlds
-  # and horizon set their own, next to the heap they size it from; the
+  # set their own, next to the heap they size it from; the
   # assertion below fails the build for any container that has none.
   #
   # ponytail: ceilings, not reservations — they add up past 16G on purpose,
@@ -164,7 +164,6 @@ in
     ./dozzle.nix
     ./forgejo.nix
     ./grafana.nix
-    ./horizon.nix
     ./kuma.nix
     ./mailserver.nix
     ./mc-router.nix

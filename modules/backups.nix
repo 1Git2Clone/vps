@@ -8,8 +8,8 @@
 let
   inherit (config.minecraftCap) worlds holdFile;
   systemctl = "${config.systemd.package}/bin/systemctl";
-  # Horizon is always on and outside the Fabric cap, but shares the quiescent
-  # backup window. Its private resources are copied separately into daily B2.
+  # Always-on worlds are outside the Fabric cap, but share the quiescent
+  # backup window.
   backupWorlds = worlds ++ config.minecraftCap.alwaysOnWorlds;
   worldVolumes = map (w: "/var/lib/docker/volumes/${w}_data") backupWorlds;
   worldUnits = lib.escapeShellArgs (map (w: "docker-${w}.service") backupWorlds);
@@ -54,6 +54,7 @@ in
       "/var/lib/docker/volumes"
       "/var/backup/postgresql"
       "/var/lib/image-archive"
+      # Horizon was removed on 2026-12-08. Its data is kept, on disk and here.
       "/var/lib/horizon"
     ];
 
