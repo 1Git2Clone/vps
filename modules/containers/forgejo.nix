@@ -60,7 +60,7 @@ in
     # resolving from the repo root. The runner is already 13.2, which 17's
     # job summaries need. Cold restore point: restic snapshot tagged
     # pre-forgejo-17 (2026-11-08), taken with forgejo stopped.
-    image = "codeberg.org/forgejo/forgejo:17.0.1@sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be";
+    image = "codeberg.org/forgejo/forgejo:17.0.2@sha256:879f4f10a98e3e167b32cde5f7ae3af0163d50bfacf567559a27a0e95a95670c";
 
     # journald, so the fail2ban jail can read the SSH auth failures at all. The
     # default json-file driver writes to a path containing the container ID and
