@@ -30,15 +30,19 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -119,8 +123,31 @@ func main() {
 		addr = ":8080"
 	}
 	go s.watchChain(time.Hour)
+
+	// A graceful stop: on SIGTERM (docker stop, a deploy, a reboot) take no
+	// new requests, let those in flight finish, close the database, exit 0.
+	// 8s, under docker's 10s before SIGKILL; a command still waking a world
+	// by then is cut off, as it would have been anyway.
+	srv := &http.Server{Addr: addr, Handler: s.routes()}
+	stopping, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	stopped := make(chan struct{})
+	go func() {
+		<-stopping.Done()
+		log.Print("stopping: finishing the requests in flight")
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("stopping: %v", err)
+		}
+		close(stopped)
+	}()
 	log.Printf("listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, s.routes()))
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	<-stopped
+	s.store.db.Close()
+	log.Print("stopped")
 }
 
 func (s *server) routes() http.Handler {
