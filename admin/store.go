@@ -413,22 +413,31 @@ func (s *store) insertEvent(e Event) {
 		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, chainLock); err != nil {
 			return err
 		}
-		var headID int64
 		var prev string
-		err = tx.QueryRow(`SELECT id, hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&headID, &prev)
+		err = tx.QueryRow(`SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		// The anchor moves only from the entry it names. If the newest entry
-		// is not that one, entries were cut off the end (or the anchor could
-		// not be written last time): this entry still goes in, but the anchor
-		// stays put, so the check keeps failing until someone looks. Moving
-		// it would hide the cut.
-		anchorID, anchorHash, err := s.readAnchor()
-		if err != nil {
-			return err
+		// The anchor moves only while the entry it names is still there as
+		// recorded. If it is gone or changed, entries were cut off the end:
+		// this entry still goes in, but the anchor stays put, so the check
+		// keeps failing until someone looks; moving it would hide the cut.
+		// An anchor behind the newest entry (a write that failed once) is
+		// fine: verifyChain checks the keyed chain between the two.
+		// Whatever happens to the anchor, the entry itself is never dropped.
+		moveAnchor := false
+		if anchorID, anchorHash, err := s.readAnchor(); err != nil {
+			log.Printf("AUDIT LOG: cannot read the anchor (%v); not moving it", err)
+		} else if anchorID == 0 {
+			moveAnchor = true
+		} else {
+			var stored string
+			err := tx.QueryRow(`SELECT hash FROM audit WHERE id = $1`, anchorID).Scan(&stored)
+			moveAnchor = err == nil && stored == anchorHash
+			if !moveAnchor {
+				log.Printf("AUDIT LOG: anchored entry #%d is gone or changed; not moving the anchor", anchorID)
+			}
 		}
-		moveAnchor := anchorID == 0 || anchorID == headID && anchorHash == prev
 		e.Hash = s.chainHash(prev, e)
 		if err := tx.QueryRow(`INSERT INTO audit (at, user_id, user_name, action, world, detail, result, hash)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -439,7 +448,6 @@ func (s *store) insertEvent(e Event) {
 			return err
 		}
 		if !moveAnchor {
-			log.Printf("AUDIT LOG: the newest entry is #%d but the anchor names #%d; not moving the anchor", headID, anchorID)
 			return nil
 		}
 		return s.writeAnchor(e.ID, e.Hash)

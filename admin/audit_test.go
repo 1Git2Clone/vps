@@ -163,3 +163,36 @@ func TestAuditChainNeedsTheKey(t *testing.T) {
 		t.Fatalf("a chain forged without the key: broken at %d, want %d", broken, e.ID)
 	}
 }
+
+func TestAuditAnchorFailuresAreNotFatal(t *testing.T) {
+	h, _ := upServer(t)
+	manager.rcon(h, "mc1", "say a")
+
+	// An anchor left behind (a write that failed once) catches up with the
+	// next entry instead of staying frozen.
+	first := testStore.events(0, 0, 1)[0]
+	manager.rcon(h, "mc1", "say b")
+	if err := testStore.writeAnchor(first.ID, first.Hash); err != nil {
+		t.Fatal(err)
+	}
+	manager.rcon(h, "mc1", "say c")
+	newest := testStore.events(0, 0, 1)[0]
+	if id, _, _ := testStore.readAnchor(); id != newest.ID {
+		t.Fatalf("anchor at #%d, want the newest #%d", id, newest.ID)
+	}
+	if _, broken := testStore.verifyChain(); broken != 0 {
+		t.Fatalf("broken at %d", broken)
+	}
+
+	// An unreadable anchor never costs an entry.
+	if err := os.WriteFile(testStore.anchor, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.rcon(h, "mc1", "say d")
+	if got := testStore.events(0, 0, 1)[0].Detail; got != "say d" {
+		t.Fatalf("newest entry %q, want the one made with a bad anchor", got)
+	}
+	if _, broken := testStore.verifyChain(); broken != -1 {
+		t.Fatalf("a bad anchor should fail the check: %d", broken)
+	}
+}
