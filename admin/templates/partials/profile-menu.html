@@ -1,0 +1,43 @@
+{{/* The top-right profile button and its popup. A native popover: it opens,
+    closes on Escape or a click outside, and needs no script. Takes the page. */}}
+{{define "profile-menu" -}}
+<button class="profile-button" type="button" popovertarget="profile-menu" aria-label="Account: {{.Me.Display}}">
+  <span class="avatar" aria-hidden="true">{{template "avatar" .Me}}</span>
+  <span class="profile-name">{{.Me.Display}}</span>
+</button>
+<div id="profile-menu" class="popover" popover>
+  <div class="popover-head">
+    <span class="avatar avatar-lg" aria-hidden="true">{{template "avatar" .Me}}</span>
+    <div>
+      <strong>{{.Me.Display}}</strong>
+      <div class="muted">{{.Me.Name}}</div>
+      <div>{{template "role" .User.Top}}</div>
+    </div>
+  </div>
+  <a class="button button-primary button-block" href="/profile">{{template "icon" "user"}} View profile</a>
+  {{with .SignOutURL}}<a class="button button-block" href="{{.}}">{{template "icon" "logout"}} Sign out</a>{{end}}
+</div>
+{{- end}}
+
+{{/* A person's picture, or their initial. Takes a Person; the caller's
+    span.avatar sets the size. */}}
+{{define "avatar" -}}
+{{if .Avatar}}<img src="{{.Avatar}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else}}{{.Initial}}{{end}}
+{{- end}}
+
+{{/* Someone named in a list: display name, and the username beside it when
+    they differ, since a display name can be anything. Takes a Person (see
+    the "person" func). */}}
+{{define "who" -}}
+<span class="who">{{.Display}}{{if .Renamed}} <span class="muted">({{.Name}})</span>{{end}}</span>
+{{- end}}
+
+{{/* A role as a small label. Takes a Role. */}}
+{{define "role" -}}
+<span class="role role-{{printf "%d" .}}">{{roleLabel .}}</span>
+{{- end}}
+
+{{/* A request's status as a small label. Takes the status string. */}}
+{{define "status" -}}
+<span class="status status-{{.}}">{{.}}</span>
+{{- end}}

@@ -1,0 +1,26 @@
+{{/* The side nav. Takes the page; marks the entry for page.Path current.
+    An entry's Children are listed under it, indented. */}}
+{{define "nav" -}}
+<nav id="sidebar" class="sidebar" aria-label="Sections">
+  <ul>
+    {{- range .Nav}}
+    <li>
+      {{template "nav-link" (navLink . $.Path)}}
+      {{- with .Children}}
+      <ul class="nav-children">
+        {{- range .}}<li>{{template "nav-link" (navLink . $.Path)}}</li>{{end}}
+      </ul>
+      {{- end}}
+    </li>
+    {{- end}}
+  </ul>
+</nav>
+{{- end}}
+
+{{/* One nav link. Takes {Item, Current}. */}}
+{{define "nav-link" -}}
+<a href="{{.Item.Path}}"{{if eq .Item.Path .Current}} aria-current="page"{{end}}>
+  {{- template "icon" .Item.Icon}}<span>{{.Item.Label}}</span>
+  {{- with .Item.Badge}}<span class="nav-badge" aria-label="{{.}} pending">{{.}}</span>{{end}}
+</a>
+{{- end}}

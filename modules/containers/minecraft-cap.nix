@@ -204,10 +204,13 @@ in
               "AF_UNIX"
               "AF_INET"
             ];
-            # The firewall already admits only mc-router; this holds even if
-            # that rule is ever broadened.
+            # The firewall already admits only mc-router and the admin page; this
+            # holds even if that rule is ever broadened.
             IPAddressDeny = "any";
-            IPAddressAllow = config.infra.mcRouterAddress;
+            IPAddressAllow = [
+              config.infra.mcRouterAddress
+              config.infra.adminAddress
+            ];
           };
         };
       };

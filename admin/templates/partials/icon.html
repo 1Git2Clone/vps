@@ -1,0 +1,19 @@
+{{/* One inline SVG icon by name, drawn in currentColor so it follows the text.
+    Add one with a new branch here. */}}
+{{define "icon" -}}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  {{- if eq . "menu"}}<path d="M4 6h16M4 12h16M4 18h16"/>
+  {{- else if eq . "home"}}<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>
+  {{- else if eq . "cube"}}<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>
+  {{- else if eq . "shield"}}<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>
+  {{- else if eq . "terminal"}}<path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/>
+  {{- else if eq . "arrow"}}<path d="M5 12h14M13 6l6 6-6 6"/>
+  {{- else if eq . "inbox"}}<path d="M4 13l2.5-7h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>
+  {{- else if eq . "users"}}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.5 3.2-5.5 6.5-5.5s6 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.5 5.2"/>
+  {{- else if eq . "user"}}<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.2 3.8-6.5 8-6.5s7.4 2.3 8 6.5"/>
+  {{- else if eq . "logout"}}<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>
+  {{- else if eq . "key"}}<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>
+  {{- else if eq . "external"}}<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>
+  {{- end -}}
+</svg>
+{{- end}}

@@ -256,11 +256,11 @@ in
             6432
           } ct state new accept
 
-          # MC-ROUTER CALLING minecraft-scaler, the same input-hook shape as the
-          # bot's rule. Its own address only, not mcSubnet: the worlds share
-          # that network and run third-party mods, and a world that could POST
-          # here could start or stop the others.
-          iifname "br-*" ip saddr ${config.infra.mcRouterAddress} tcp dport ${toString config.infra.mcScalerPort} ct state new accept
+          # MC-ROUTER AND THE ADMIN PAGE CALLING minecraft-scaler, the same
+          # input-hook shape as the bot's rule. Their own addresses only, not
+          # mcSubnet: the worlds share that network and run third-party mods,
+          # and a world that could POST here could start or stop the others.
+          iifname "br-*" ip saddr { ${config.infra.mcRouterAddress}, ${config.infra.adminAddress} } tcp dport ${toString config.infra.mcScalerPort} ct state new accept
 
           # CADDY REACHING BACK INTO THE HOST, for the two tailnet vhosts whose
           # backend is not a container on the proxy network: grafana on 3000 and

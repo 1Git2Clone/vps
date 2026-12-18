@@ -46,6 +46,10 @@ in
       # needs an A record or a reachable port 80 — which is why the apex itself
       # can be on the certificate.
       dnsPropagationCheck = true;
+      # Not the system resolver: that is MagicDNS, whose split DNS hands
+      # git/mail/status to the box's own A-only resolver, which SERVFAILs the
+      # SOA lookup lego uses to find the zone.
+      dnsResolver = "1.1.1.1:53";
 
       # The certificate directory is group-owned by `caddy`, not by `acme`.
       #

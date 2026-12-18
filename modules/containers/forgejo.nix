@@ -101,6 +101,11 @@ in
       # switch and stays off.
       FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES = "172.16.0.0/12";
 
+      # Every person enrolls 2FA before the web UI, the API (tokens included),
+      # SSH git or the OIDC sign-in work for them. Bot accounts too: enroll
+      # once, and their tokens keep working. Orgs and the Actions user are exempt.
+      FORGEJO__security__GLOBAL_TWO_FACTOR_REQUIREMENT = "all";
+
       FORGEJO__service__DISABLE_REGISTRATION = "true";
       FORGEJO__service__REQUIRE_SIGNIN_VIEW = "false";
       FORGEJO__admin__DISABLE_REGULAR_ORG_CREATION = "true";

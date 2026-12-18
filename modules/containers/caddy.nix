@@ -563,6 +563,8 @@ let
       upstream = "sillytavern:8000";
       tailnet = true;
       healthPath = "/";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
       # The first load fetches hundreds of separate frontend/extension assets.
       # The default 300/min blocked /api/settings/save during persona setup.
       # Leave room for reloads; the login endpoint has its own tighter limit.
@@ -590,10 +592,22 @@ let
       healthPath = "/ping";
     }
     {
+      # The box's admin page. Gated on membership of the Forgejo org
+      # instead of a username list; the page reads each member's role from
+      # their teams. See admin.nix.
+      host = "admin.${domain}";
+      upstream = "admin:8080";
+      tailnet = true;
+      healthPath = "/healthz";
+      forgejoOrg = config.infra.adminOrg;
+    }
+    {
       host = "dozzle.${domain}";
       upstream = "dozzle:8080";
       tailnet = true;
       healthPath = "/healthcheck";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       # status.<domain> AGAIN, on the tailnet listener and with /socket.io/
@@ -604,6 +618,8 @@ let
       upstream = "kuma:3001";
       tailnet = true;
       healthPath = "/api/entry-page";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       # mail.<domain> AGAIN: the only copy that serves roundcube.
@@ -612,6 +628,8 @@ let
       tailnet = true;
       # Roundcube has no health route; its login page is the cheapest 200.
       healthPath = "/";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
 
       # Roundcube's login form posts to `/?_task=login`. Roundcube also locks
       # an account after 3 failures a minute (login_rate_limit), but only per
@@ -650,6 +668,8 @@ let
       upstream = "${dockerBridgeGateway}:3000";
       tailnet = true;
       healthPath = "/api/health";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       host = "syncthing.${domain}";
@@ -658,6 +678,8 @@ let
       upstream = "${dockerBridgeGateway}:8384";
       tailnet = true;
       healthPath = "/rest/noauth/health";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
 
       # The GUI polls several REST endpoints every few seconds.
       rateLimit = {
@@ -922,7 +944,7 @@ let
           ]
         )
         # FORGEJO SIGN-IN, on a site that sets `forgejoLogin` (a list of extra
-        # usernames, `[ ]` for none). The flow and the reasons are in
+        # Forgejo user IDs, `[ ]` for none). The flow and the reasons are in
         # modules/containers/oauth2-proxy.nix; this is caddy's half.
         #
         # Asked of TAILNET PEERS ONLY, and it has to be said: forward_auth
@@ -935,21 +957,43 @@ let
         # Not signed in is 401, sent on to /oauth2/start; signed in but not
         # listed is 403, passed back as it is. https:// is literal because
         # every tailnet URL is 443, whatever port this listener has.
-        ++ lib.optionals (site ? forgejoLogin) [
-          "\t@forgejoLogin remote_ip ${tailnetCidr}"
-          "\tforward_auth @forgejoLogin oauth2-proxy:4180 {"
-          "\t\turi /oauth2/auth?allowed_emails=${
-            lib.concatStringsSep "," (lib.unique (config.infra.forgejoLoginEverywhere ++ site.forgejoLogin))
-          }"
-          "\t\t@signIn status 401"
-          "\t\thandle_response @signIn {"
-          "\t\t\trewrite * /oauth2/start"
-          "\t\t\treverse_proxy oauth2-proxy:4180 {"
-          "\t\t\t\theader_up X-Auth-Request-Redirect https://{host}{http.request.orig_uri}"
-          "\t\t\t}"
-          "\t\t}"
-          "\t}"
-        ]
+        #
+        # A site that sets `forgejoOrg` instead admits the members of that
+        # Forgejo organisation (`allowed_groups`; Forgejo puts a user's orgs
+        # in the groups claim), and gets who they are and their teams as
+        # X-Auth-Request-* headers. copy_headers deletes any copy the client
+        # sent first, so the site can believe them when they come from caddy.
+        ++ lib.optionals (site ? forgejoLogin || site ? forgejoOrg) (
+          [
+            "\t@forgejoLogin remote_ip ${tailnetCidr}"
+            "\tforward_auth @forgejoLogin oauth2-proxy:4180 {"
+          ]
+          ++ (
+            if site ? forgejoOrg then
+              [
+                "\t\turi /oauth2/auth?allowed_groups=${site.forgejoOrg}"
+                "\t\tcopy_headers X-Auth-Request-User X-Auth-Request-Preferred-Username X-Auth-Request-Groups"
+              ]
+            else
+              [
+                "\t\turi /oauth2/auth?allowed_emails=${
+                  lib.concatMapStringsSep "," toString (
+                    lib.unique (config.infra.forgejoLoginEverywhere ++ site.forgejoLogin)
+                  )
+                }"
+              ]
+          )
+          ++ [
+            "\t\t@signIn status 401"
+            "\t\thandle_response @signIn {"
+            "\t\t\trewrite * /oauth2/start"
+            "\t\t\treverse_proxy oauth2-proxy:4180 {"
+            "\t\t\t\theader_up X-Auth-Request-Redirect https://{host}{http.request.orig_uri}"
+            "\t\t\t}"
+            "\t\t}"
+            "\t}"
+          ]
+        )
         # Response headers, each entry scoped to a path or a path regexp. In a
         # `route` they run in the order written, so a later entry overrides an
         # earlier one; outside one caddy sorts them by path and the catch-all
@@ -1074,8 +1118,8 @@ in
   # is tailnet-only as well. Gating a public site means moving both first.
   assertions = map (site: {
     assertion = site.tailnet or false;
-    message = "caddy: ${site.host} sets forgejoLogin but is not a tailnet site; the sign-in only covers tailnet peers.";
-  }) (lib.filter (site: site ? forgejoLogin) sites);
+    message = "caddy: ${site.host} sets forgejoLogin or forgejoOrg but is not a tailnet site; the sign-in only covers tailnet peers.";
+  }) (lib.filter (site: site ? forgejoLogin || site ? forgejoOrg) sites);
 
   virtualisation.oci-containers.containers.caddy = {
     # Built locally rather than pulled — caddy 2.11.4 plus the rate-limit

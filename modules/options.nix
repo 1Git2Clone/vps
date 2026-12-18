@@ -40,6 +40,7 @@
         "auth"
         "dozzle"
         "grafana"
+        "admin"
         "sillytavern"
         "syncthing"
       ];
@@ -383,9 +384,22 @@
       type = lib.types.str;
       default = "172.31.0.2";
       description = ''
-        mc-router's fixed address on `mcNetwork`. Pinned because it is the
-        ONLY source allowed to reach minecraft-scaler, in both the firewall
-        and the scaler's own IPAddressAllow.
+        mc-router's fixed address on `mcNetwork`. Pinned because it is one
+        of the two sources allowed to reach minecraft-scaler (with
+        `adminAddress`), in both the firewall and the scaler's own
+        IPAddressAllow.
+      '';
+    };
+
+    adminAddress = lib.mkOption {
+      type = lib.types.str;
+      default = "172.31.0.3";
+      description = ''
+        The admin page's fixed address on `mcNetwork`, outside `mcIpRange`
+        for the same reason as `mcRouterAddress`. It is the only other source
+        the firewall and minecraft-scaler admit: its Minecraft section wakes
+        and sleeps worlds the way mc-router does. See
+        modules/containers/admin.nix.
       '';
     };
 
@@ -430,22 +444,40 @@
       '';
     };
 
-    forgejoLoginEverywhere = lib.mkOption {
-      type = lib.types.nonEmptyListOf lib.types.str;
-      default = [ "hutao" ];
+    adminOrg = lib.mkOption {
+      type = lib.types.str;
+      default = "staff";
       description = ''
-        Forgejo USERNAMES let into EVERY site gated with `forgejoLogin` in
-        modules/containers/caddy.nix. A site's own `forgejoLogin` list adds
-        users for that site only.
+        The Forgejo organisation whose members may open admin.<domain>. Its
+        teams `readonly`, `invites`, `server-mgmt` and `admin` are the
+        page's roles; see admin/identity.go. Membership is managed in Forgejo,
+        nowhere here.
+
+        Not "hutao": organisations and users share Forgejo's namespace.
+        Not "admin" either: Forgejo reserves that name for its site admin.
+      '';
+    };
+
+    forgejoLoginEverywhere = lib.mkOption {
+      type = lib.types.nonEmptyListOf lib.types.ints.positive;
+      # hutao
+      default = [ 1 ];
+      description = ''
+        Forgejo USER IDS let into EVERY site gated with `forgejoLogin` in
+        modules/containers/caddy.nix, and always Admin on the admin page. A
+        site's own `forgejoLogin` list adds users for that site only.
+
+        IDs, not usernames: an ID never changes, so a rename neither locks
+        anyone out nor lets whoever takes the old name in. Someone's ID is
+        the `id` in https://git.<domain>/api/v1/users/<username>.
 
         Never empty, and that is load-bearing: a site's allowlist reaches
         oauth2-proxy as `?allowed_emails=`, and an EMPTY one there means
         "anyone signed in", which is every Forgejo account. With this list
         always part of it, no gated site can send an empty one.
 
-        Exact and case-sensitive, as Forgejo spells the name. Usernames are
-        public on git.<domain> already, so listing them here leaks nothing
-        but who may use what.
+        IDs are public on git.<domain> already, so listing them here leaks
+        nothing but who may use what.
       '';
     };
   };

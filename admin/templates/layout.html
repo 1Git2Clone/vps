@@ -1,0 +1,39 @@
+{{/* The frame every page shares: top bar, side nav, and the page's own
+    "content" block. Each file in pages/ defines "content"; see render.go. */}}
+{{define "layout" -}}
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>{{.Title}} · Admin</title>
+  <link rel="stylesheet" href="/static/css/admin.css">
+  <script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="topbar">
+    <button class="icon-button" type="button" data-nav-toggle
+            aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
+      {{- template "icon" "menu" -}}
+    </button>
+    <a class="brand" href="/">{{template "icon" "shield"}}<span>Admin</span></a>
+    {{template "profile-menu" .}}
+  </header>
+
+  <div class="shell">
+    {{template "nav" .}}
+    <div class="scrim" data-nav-close hidden></div>
+
+    <main id="content" class="content" tabindex="-1">
+      <header class="page-head">
+        <h1>{{.Title}}</h1>
+      </header>
+      {{template "content" .}}
+    </main>
+  </div>
+</body>
+</html>
+{{- end}}

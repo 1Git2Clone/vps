@@ -1,0 +1,27 @@
+{{/* A list of requests, read-only. Takes []Request. */}}
+{{define "request-table" -}}
+{{if .}}
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th scope="col">#</th><th scope="col">What</th><th scope="col">Asked</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+    {{- range .}}
+    <tr>
+      <td>{{.ID}}</td>
+      <td>{{template "request-what" .}}</td>
+      <td>{{ago .Created}}</td>
+      <td>{{template "status" .Status}}{{if .DeciderID}} <span class="muted">by {{template "who" (person .DeciderID .DeciderName)}}</span>{{end}}</td>
+    </tr>
+    {{- end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">None.</p>
+{{end}}
+{{- end}}
+
+{{/* What a request asks for. Takes a Request. */}}
+{{define "request-what" -}}
+{{if eq .Kind "rcon"}}<code>/{{.Command}}</code> <span class="muted">on {{.World}}</span>{{else}}Password reset{{end}}
+{{- end}}

@@ -135,6 +135,15 @@ resource "hcloud_firewall" "runner" {
 # If these rules are wrong and ssh does go away, the recovery path is the
 # console's web terminal, not a rebuild.
 resource "hcloud_firewall_attachment" "runner" {
+  # None while there are no runners: an attachment needs a server to apply to.
+  # The firewall itself stays, ready for the next one.
+  count = length(var.runner_names) > 0 ? 1 : 0
+
   firewall_id = hcloud_firewall.runner.id
   server_ids  = [for s in hcloud_server.runner : s.id]
+}
+
+moved {
+  from = hcloud_firewall_attachment.runner
+  to   = hcloud_firewall_attachment.runner[0]
 }
