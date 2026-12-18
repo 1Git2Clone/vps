@@ -54,6 +54,7 @@ locals {
     mc2       = "ae7ae954818b8660e32346a2ff864308"
     mc3       = "eba450efe54fdba317b1e4e78ab0edb8"
     mc4       = "52d4c935274883317d9356aa3774dbd2"
+    mc5       = "77bac1f85ed9bd24ace6fc3c540dc62a"
     minecraft = "cc4c0e13050cc0b3fd928f65db032ce9"
     pages     = "0c8b8dbe295b4f125050da6acbe836a6"
     smtp      = "1a8fa2eac6aab44c98e9cb46a39073d5"
@@ -71,11 +72,13 @@ locals {
   # 2026-10-21. Same record IDs; the moved blocks in module.dns carry existing
   # state across, so these only matter when planning from empty state.
   dns_tailnet_records = {
-    dozzle    = "3ab68becc67f0b5cfa1270091b18b720"
-    grafana   = "007693e357dd0d4a75056a3e42882ad8"
-    music     = "e4aea113292b407283fcbb447abe723f"
-    search    = "77ca2c34bc4fe585462349a4e0cd76b8"
-    syncthing = "de30585a21727101a2e0c3480f0eca43"
+    auth        = "9d35110a1748b90d1ae117c8487aec89"
+    dozzle      = "3ab68becc67f0b5cfa1270091b18b720"
+    grafana     = "007693e357dd0d4a75056a3e42882ad8"
+    music       = "e4aea113292b407283fcbb447abe723f"
+    search      = "77ca2c34bc4fe585462349a4e0cd76b8"
+    sillytavern = "5dcf58bc5259ebbb734e08e12e069b7b"
+    syncthing   = "de30585a21727101a2e0c3480f0eca43"
   }
 
   # The CAA records, keyed by CA as module.dns keys them. Read from the API on
@@ -132,9 +135,12 @@ import {
   id = "11645120"
 }
 
+# Only while a runner exists: an attachment applied to no server is nothing
+# to import. See the runner's import at the bottom.
 import {
-  to = hcloud_firewall_attachment.runner
-  id = "11645120"
+  for_each = length(var.runner_names) > 0 ? toset(["runner"]) : toset([])
+  to       = hcloud_firewall_attachment.runner[0]
+  id       = "11645120"
 }
 
 import {
@@ -269,9 +275,16 @@ import {
 # block for this box, so there is nothing for them to be imported into. They
 # stay Hetzner-managed and auto-delete with the server, which is the right
 # lifecycle for an address that carries neither DNS nor a PTR.
+#
+# GUARDED BY var.runner_names, like the resource. The runner was deleted on
+# 2026-12-18 to save money (its IPv4 kept, outside tofu), and an import naming
+# a server that no longer exists fails every plan. With "forgejo-runner" out
+# of runner_names there is no instance to import into; put it back and this
+# is live again (with the NEW server's id here, not this one).
 import {
-  to = hcloud_server.runner["forgejo-runner"]
-  id = "166488672"
+  for_each = contains(var.runner_names, "forgejo-runner") ? toset(["forgejo-runner"]) : toset([])
+  to       = hcloud_server.runner[each.key]
+  id       = "166488672"
 }
 
 # THE RUNNER BECAME A for_each. Its state address changed from
