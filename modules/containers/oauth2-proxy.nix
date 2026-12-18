@@ -111,6 +111,11 @@ in
       # to copy to a site that asks (`forgejoOrg` in caddy.nix).
       "--scope=openid email profile groups"
       "--set-xauthrequest=true"
+      # Re-ask Forgejo every 5 minutes (with the refresh token), so a team
+      # change, or a removal from the org, reaches the admin page within 5
+      # minutes instead of at the cookie's end, a week on. A user Forgejo
+      # no longer recognises fails the refresh and is signed out.
+      "--cookie-refresh=5m"
 
       # Straight to Forgejo instead of oauth2-proxy's own "Sign in with"
       # page, which would be one more click with only one button on it.

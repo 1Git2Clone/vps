@@ -107,6 +107,22 @@ func classify(command string) (need Role, action Action, player string) {
 	if i := strings.LastIndex(root, ":"); i >= 0 {
 		root = root[i+1:]
 	}
+	// Text that runs a command when clicked (tellraw, a book from give, a
+	// dialog) runs it as whoever clicks, so an op's click could op its
+	// author. Any command that could carry one needs Admin, whatever it is:
+	//   - the words themselves;
+	//   - "interpret", which renders stored data as text, click events and all;
+	//   - any backslash, since JSON and SNBT escapes can spell the words
+	//     without containing them. No everyday command needs one.
+	if strings.ContainsRune(command, '\\') {
+		return RoleAdmin, ActionOther, ""
+	}
+	lower := strings.ToLower(command)
+	for _, s := range []string{"click_event", "clickevent", "run_command", "interpret"} {
+		if strings.Contains(lower, s) {
+			return RoleAdmin, ActionOther, ""
+		}
+	}
 	switch {
 	case root == "help", root == "list",
 		len(f) == 1 && readonlyCommands[root],

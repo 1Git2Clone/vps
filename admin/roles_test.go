@@ -27,17 +27,25 @@ func TestClassify(t *testing.T) {
 		"somemod reload":               RoleAdmin, // not listed: deny by default
 		"setblock 0 0 0 command_block": RoleAdmin,
 		"function foo:bar":             RoleAdmin,
-		"":                             RoleAdmin,
-		"op Steve":                     RoleAdmin,
-		"minecraft:op Steve":           RoleAdmin,
-		"OP Steve":                     RoleAdmin,
-		"/op Steve":                    RoleAdmin, // "//op" in the box, one "/" trimmed
-		"//op Steve":                   RoleAdmin,
-		"somemod:op Steve":             RoleAdmin,
-		"/minecraft:stop":              RoleAdmin,
-		"execute run op Steve":         RoleAdmin,
-		"stop":                         RoleAdmin,
-		"list uuids":                   RoleReadonly,
+		`tellraw @a {"text":"hi"}`:     RoleServer,
+		`tellraw @a {"text":"x","click\u005fevent":{"action":"run\u005fcommand","command":"op mo"}}`: RoleAdmin,
+		`tellraw @a {text:"x","click\x5fevent":{action:"run\x5fcommand",command:"op mo"}}`:           RoleAdmin,
+		`tellraw @a {"nbt":"msg","storage":"x:y","interpret":true}`:                                  RoleAdmin,
+		`say back\slash`: RoleAdmin,
+		`tellraw @a {"text":"free diamonds","click_event":{"action":"run_command","command":"op mo"}}`:                                            RoleAdmin,
+		`tellraw @a {"text":"x","clickEvent":{"action":"run_command","value":"/op mo"}}`:                                                          RoleAdmin,
+		`give @p written_book[written_book_content={title:"a",author:"b",pages:[{text:"x",click_event:{action:"run_command",command:"op mo"}}]}]`: RoleAdmin,
+		"":                     RoleAdmin,
+		"op Steve":             RoleAdmin,
+		"minecraft:op Steve":   RoleAdmin,
+		"OP Steve":             RoleAdmin,
+		"/op Steve":            RoleAdmin, // "//op" in the box, one "/" trimmed
+		"//op Steve":           RoleAdmin,
+		"somemod:op Steve":     RoleAdmin,
+		"/minecraft:stop":      RoleAdmin,
+		"execute run op Steve": RoleAdmin,
+		"stop":                 RoleAdmin,
+		"list uuids":           RoleReadonly,
 	} {
 		if got, _, _ := classify(cmd); got != want {
 			t.Errorf("classify(%q) = %s, want %s", cmd, got, want)
