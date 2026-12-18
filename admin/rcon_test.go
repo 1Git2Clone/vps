@@ -157,6 +157,8 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	if s.store, err = openStore(testDSN, ""); err != nil {
 		t.Fatal(err)
 	}
+	s.store.chainKey = []byte("test key, 32 bytes or more, ok..")
+	s.store.anchor = filepath.Join(t.TempDir(), "audit-anchor")
 	testStore = s.store
 	t.Cleanup(func() { s.store.db.Close() })
 	directory = nil // usernames only, unless a test sets a fake Forgejo

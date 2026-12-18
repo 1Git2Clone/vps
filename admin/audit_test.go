@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,5 +116,45 @@ func TestAuditChainCatchesTampering(t *testing.T) {
 	}
 	if rec := (as{}).do(h, "GET", "/healthz", nil); rec.Code != 503 {
 		t.Errorf("/healthz with a broken chain: %d", rec.Code)
+	}
+}
+
+func TestAuditChainCatchesCutEnds(t *testing.T) {
+	h, _ := upServer(t)
+	for _, c := range []string{"say a", "say b"} {
+		manager.rcon(h, "mc1", c)
+	}
+	var last int64
+	testStore.db.QueryRow(`SELECT max(id) FROM audit`).Scan(&last)
+	// The superuser deletes the newest entry: what is left still chains,
+	// but the anchor outside the database remembers it.
+	if err := superExec(testDBName, `DELETE FROM audit WHERE id = (SELECT max(id) FROM audit)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, broken := testStore.verifyChain(); broken != last {
+		t.Fatalf("broken at %d, want the deleted %d", broken, last)
+	}
+}
+
+func TestAuditChainNeedsTheKey(t *testing.T) {
+	h, _ := upServer(t)
+	manager.rcon(h, "mc1", "say a")
+	// Recomputed with a key that is not the page's, as the superuser would
+	// have to, the chain no longer checks out.
+	forger := &store{chainKey: []byte("not the page's key")}
+	var e Event
+	row := testStore.db.QueryRow(`SELECT ` + eventColumns + ` FROM audit ORDER BY id DESC LIMIT 1`)
+	if err := row.Scan(&e.ID, &e.At, &e.UserID, &e.UserName, &e.Action, &e.World, &e.Detail, &e.Result, &e.Hash); err != nil {
+		t.Fatal(err)
+	}
+	var prev string
+	testStore.db.QueryRow(`SELECT hash FROM audit WHERE id < $1 ORDER BY id DESC LIMIT 1`, e.ID).Scan(&prev)
+	e.Detail = "say nothing"
+	forged := forger.chainHash(prev, e)
+	if err := superExec(testDBName, fmt.Sprintf(`UPDATE audit SET detail = 'say nothing', hash = '%s' WHERE id = %d`, forged, e.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, broken := testStore.verifyChain(); broken != e.ID {
+		t.Fatalf("a chain forged without the key: broken at %d, want %d", broken, e.ID)
 	}
 }

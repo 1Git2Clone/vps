@@ -22,12 +22,15 @@
 //	PGHOST, PGDATABASE, PGUSER, PGPASSWORD
 //	                          the Postgres database (schema.sql): requests,
 //	                          limits, the audit log
+//	AUDIT_KEY                 hex, 32 bytes or more: keys the audit log's hash chain
+//	AUDIT_ANCHOR              a file outside the database holding the newest entry
 //	OLD_STATE_FILE            the JSON file the page kept before Postgres,
 //	                          imported once if it is there
 //	LISTEN                    default :8080
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -92,6 +95,12 @@ func main() {
 	var err error
 	if s.store, err = openStore("", os.Getenv("OLD_STATE_FILE")); err != nil {
 		log.Fatalf("database: %v", err)
+	}
+	if s.store.chainKey, err = hex.DecodeString(os.Getenv("AUDIT_KEY")); err != nil || len(s.store.chainKey) < 32 {
+		log.Fatal("AUDIT_KEY: need at least 32 bytes, hex (openssl rand -hex 32)")
+	}
+	if s.store.anchor = os.Getenv("AUDIT_ANCHOR"); s.store.anchor == "" {
+		log.Fatal("need AUDIT_ANCHOR")
 	}
 	if err := json.Unmarshal([]byte(os.Getenv("WORLDS")), &s.worlds); err != nil {
 		log.Fatalf("WORLDS: %v", err)

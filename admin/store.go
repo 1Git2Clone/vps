@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -91,14 +92,25 @@ const (
 
 // store is the page's Postgres database (schema.sql): requests, the invite
 // limits, who has been seen, and the audit log. The page's role can only add
-// to the audit log, never change it; a hash chain over it (chainHash) shows
-// a change made with more rights than that. One lock around every operation,
-// as the page has a handful of users.
+// to the audit log, never change it; a keyed hash chain over it (chainHash)
+// and an anchor file outside the database show a change made with more
+// rights than that. One lock around every operation, as the page has a
+// handful of users.
 type store struct {
 	mu     sync.Mutex
 	db     *sql.DB
 	minute map[int64][]time.Time // whitelist actions per user ID, in memory only
 	now    func() time.Time
+
+	// chainKey keys the audit log's hashes. It comes from the page's env
+	// file, which only root can read, so the database's own superuser can
+	// edit rows but cannot make the chain agree again.
+	chainKey []byte
+	// anchor is a file outside the database holding the newest entry's ID
+	// and hash, rewritten after every entry. Without it, deleting the newest
+	// entries would leave a chain that still checks out. "" in tests that
+	// do not care.
+	anchor string
 }
 
 // openStore connects with dsn ("" reads the standard PG* variables) and
@@ -406,30 +418,62 @@ func (s *store) insertEvent(e Event) {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		e.Hash = chainHash(prev, e)
-		if _, err := tx.Exec(`INSERT INTO audit (at, user_id, user_name, action, world, detail, result, hash)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			e.At, e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result, e.Hash); err != nil {
+		e.Hash = s.chainHash(prev, e)
+		if err := tx.QueryRow(`INSERT INTO audit (at, user_id, user_name, action, world, detail, result, hash)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+			e.At, e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result, e.Hash).Scan(&e.ID); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return s.writeAnchor(e.ID, e.Hash)
 	}()
 	where := ""
 	if e.World != "" {
 		where = " on " + e.World
 	}
-	// The hash goes to the service log too: a copy of the chain's head
-	// outside the database, so even cutting entries off the end shows.
+	// The hash goes to the service log too: one more copy of the chain
+	// outside the database.
 	log.Printf("%s (#%d) %s%s: %s [%.12s]", e.UserName, e.UserID, e.Action, where, e.Detail, e.Hash)
 	logErr(err, "audit")
 }
 
-// chainHash is SHA-256 over the previous entry's hash and every field of e
-// but its ID, JSON-encoded so no two different entries encode the same.
-func chainHash(prev string, e Event) string {
+// chainHash is HMAC-SHA256, keyed with chainKey, over the previous entry's
+// hash and every field of e but its ID, JSON-encoded so no two different
+// entries encode the same.
+func (s *store) chainHash(prev string, e Event) string {
 	b, _ := json.Marshal([]any{prev, e.At.UnixMicro(), e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result})
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, s.chainKey)
+	mac.Write(b)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// writeAnchor records the newest entry, replacing the file whole.
+func (s *store) writeAnchor(id int64, hash string) error {
+	if s.anchor == "" {
+		return nil
+	}
+	tmp := s.anchor + ".tmp"
+	if err := os.WriteFile(tmp, fmt.Appendf(nil, "%d %s\n", id, hash), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.anchor)
+}
+
+// readAnchor is the newest entry as last recorded; 0 if there is no file.
+func (s *store) readAnchor() (id int64, hash string, err error) {
+	if s.anchor == "" {
+		return 0, "", nil
+	}
+	b, err := os.ReadFile(s.anchor)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, "", nil
+	} else if err != nil {
+		return 0, "", err
+	}
+	_, err = fmt.Sscanf(string(b), "%d %s", &id, &hash)
+	return id, hash, err
 }
 
 const eventColumns = `id, at, user_id, user_name, action, world, detail, result, hash`
@@ -441,28 +485,40 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 }
 
 // verifyChain walks the whole audit log and returns how many entries it
-// checked and the ID of the first whose hash does not follow (0: intact,
-// -1: the check itself failed).
+// checked and the ID of the first whose hash does not follow, or of the
+// anchored entry if it is gone or differs (0: intact, -1: the check itself
+// failed).
 // shortcut: reads every row on each call; fine for years of a handful of
 // admins, keep a verified-up-to mark if it ever gets slow.
 func (s *store) verifyChain() (checked int, broken int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	anchorID, anchorHash, err := s.readAnchor()
+	if err != nil {
+		logErr(err, "read the audit anchor")
+		return 0, -1
+	}
 	rows, err := s.db.Query(`SELECT ` + eventColumns + ` FROM audit ORDER BY id`)
 	if err != nil {
 		logErr(err, "verify audit")
 		return 0, -1
 	}
 	defer rows.Close()
-	prev := ""
+	prev, anchorSeen := "", anchorID == 0
 	for rows.Next() {
 		e, err := scanEvent(rows)
 		if err != nil {
 			logErr(err, "verify audit row")
 			return checked, -1
 		}
-		if chainHash(prev, e) != e.Hash {
+		if s.chainHash(prev, e) != e.Hash {
 			return checked, e.ID
+		}
+		if e.ID == anchorID {
+			if e.Hash != anchorHash {
+				return checked, e.ID
+			}
+			anchorSeen = true
 		}
 		prev = e.Hash
 		checked++
@@ -470,6 +526,9 @@ func (s *store) verifyChain() (checked int, broken int64) {
 	if rows.Err() != nil {
 		logErr(rows.Err(), "verify audit")
 		return checked, -1
+	}
+	if !anchorSeen { // the newest entry, and maybe more, were deleted
+		return checked, anchorID
 	}
 	return checked, 0
 }

@@ -24,11 +24,15 @@
 # for good. The page connects as `admin_page`, with a password, over the
 # socket mounted read-only into the container (no TCP, no pgbouncer, no
 # firewall rule), and that role owns nothing: on the audit log it may only
-# INSERT and SELECT. A change with more rights than that (the superuser,
-# root) breaks the log's hash chain, which the page checks hourly and on
-# /audit; /healthz then answers 503, so kuma alerts. Each entry's hash is in
-# the service log as well, and the nightly pg_dump puts dated copies of the
-# whole chain in B2.
+# INSERT and SELECT. A change with more rights than that breaks the log's
+# hash chain, which the page checks hourly and on /audit; /healthz then
+# answers 503, so kuma alerts. The chain is an HMAC keyed with
+# admin/audit_key, which only root can read, so the postgres superuser
+# cannot recompute it after an edit; and /var/lib/admin/audit-anchor (the
+# page's own 0700 directory) holds the newest entry, so deleting entries off
+# the end shows too. Root can still do anything; against that there are the
+# copies elsewhere: each entry's hash in the service log, and the nightly
+# pg_dump's dated copies of the whole chain in B2.
 #
 # THE MINECRAFT SECTION is scripts/rcon.sh on a web page: pick a world, type a
 # command. What it can do, and the reason for each piece:
@@ -124,6 +128,19 @@ let
   role = "admin_page";
 in
 {
+  sops.secrets = {
+    # owner postgres: the setup unit below reads it, as serenity's does.
+    admin_db_password = {
+      key = "admin/db_password";
+      owner = "postgres";
+      mode = "0400";
+    };
+    # Root-only, unlike the password: postgres must not be able to read it.
+    admin_audit_key = {
+      key = "admin/audit_key";
+    };
+  };
+
   # An env file, re-read at every container start; see
   # docs/src/architecture/secrets.md.
   sops.templates."admin.env" = {
@@ -133,6 +150,7 @@ in
       '') worlds
       + ''
         PGPASSWORD=${config.sops.placeholder.admin_db_password}
+        AUDIT_KEY=${config.sops.placeholder.admin_audit_key}
       '';
     restartUnits = [ "docker-admin.service" ];
   };
@@ -151,6 +169,7 @@ in
       PGUSER = role;
       # Before Postgres the page kept a JSON file; imported once, then renamed.
       OLD_STATE_FILE = "/state/state.json";
+      AUDIT_ANCHOR = "/state/audit-anchor";
       ORG = config.infra.adminOrg;
       ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
       TRUSTED_PROXY = config.infra.caddyIPv4;
@@ -183,13 +202,6 @@ in
       "--cap-drop=ALL"
       "--security-opt=no-new-privileges:true"
     ];
-  };
-
-  # owner postgres: the setup unit below reads it, as serenity's does.
-  sops.secrets.admin_db_password = {
-    key = "admin/db_password";
-    owner = "postgres";
-    mode = "0400";
   };
 
   services.postgresql = {
