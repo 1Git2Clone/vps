@@ -72,16 +72,16 @@ func (c *rconConn) auth(password string) error {
 //
 // Minecraft splits a reply over 4096 bytes into several packets with no
 // end marker of its own (a modded /help is far past that), so Run sends a
-// marker packet right after the command and reads until its answer arrives.
+// marker packet and reads until its answer arrives. The marker goes only
+// after the first reply packet: Minecraft takes each socket read as exactly
+// one packet and hangs up if two arrive together, and by then it has read
+// the command and written its whole reply.
 func (c *rconConn) Run(command string) (string, error) {
 	cmdID, err := c.send(typeCommand, command)
 	if err != nil {
 		return "", err
 	}
-	markerID, err := c.send(typeMarker, "")
-	if err != nil {
-		return "", err
-	}
+	var markerID int32 // ids start at 1, so 0 is "not sent yet"
 	var reply strings.Builder
 	for {
 		id, body, err := c.read()
@@ -89,10 +89,15 @@ func (c *rconConn) Run(command string) (string, error) {
 			return reply.String(), err
 		}
 		switch id {
-		case markerID:
-			return stripFormatting(reply.String()), nil
 		case cmdID:
 			reply.WriteString(body)
+			if markerID == 0 {
+				if markerID, err = c.send(typeMarker, ""); err != nil {
+					return reply.String(), err
+				}
+			}
+		case markerID:
+			return stripFormatting(reply.String()), nil
 		}
 	}
 }

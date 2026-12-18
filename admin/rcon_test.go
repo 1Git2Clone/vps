@@ -45,17 +45,19 @@ func fakeWorld(t *testing.T, password string, up *atomic.Bool, reply func(string
 
 func serveFake(conn net.Conn, password string, reply func(string) string) {
 	defer conn.Close()
+	buf := make([]byte, 1460)
 	for {
-		var length, id, typ int32
-		if binary.Read(conn, binary.LittleEndian, &length) != nil {
+		// Let whatever the client sends back to back pile up, as it can over
+		// a real network, then read the way Minecraft's RconClient does: one
+		// read is one packet, and anything else hangs up.
+		time.Sleep(5 * time.Millisecond)
+		n, err := conn.Read(buf)
+		if err != nil || n < 14 || int(binary.LittleEndian.Uint32(buf)) != n-4 {
 			return
 		}
-		binary.Read(conn, binary.LittleEndian, &id)
-		binary.Read(conn, binary.LittleEndian, &typ)
-		body := make([]byte, length-8)
-		if _, err := io.ReadFull(conn, body); err != nil {
-			return
-		}
+		id := int32(binary.LittleEndian.Uint32(buf[4:]))
+		typ := int32(binary.LittleEndian.Uint32(buf[8:]))
+		body := buf[12:n]
 		text := strings.TrimRight(string(body), "\x00")
 		switch typ {
 		case typeAuth:
