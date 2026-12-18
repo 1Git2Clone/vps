@@ -1,0 +1,22 @@
+{{/* What a role may run, from commandGroups in policy.go. Takes
+    commandsData. The page wraps it in its own card. */}}
+{{define "commands" -}}
+{{if .Groups}}
+<div class="command-groups">
+  {{- range .Groups}}
+  <section class="command-group">
+    <h3>{{.Label}} <span class="muted">· {{roleLabel .Role}}</span></h3>
+    <ul class="command-list">
+      {{- range .Commands}}<li><code>{{.}}</code></li>{{end}}
+    </ul>
+    {{/* A note is about that role's limits: a higher role has none. */}}
+    {{if eq .Role $.Role}}{{with .Note}}<p class="muted">{{.}}</p>{{end}}{{end}}
+    {{if and $.ShowAdds (eq .Role $.Role)}}<p><strong>{{$.AddsLeft}} of {{freeAdds}} adds left today.</strong></p>{{end}}
+  </section>
+  {{- end}}
+</div>
+<p class="muted">Every command takes its usual arguments; anything not listed is refused.</p>
+{{else}}
+<p class="muted">No commands: you are not in any role yet.</p>
+{{end}}
+{{- end}}

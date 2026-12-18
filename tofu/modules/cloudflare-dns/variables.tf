@@ -68,7 +68,7 @@ variable "tailnet_subdomains" {
     record of their own to issue it.
   EOT
   type        = set(string)
-  default     = ["auth", "dozzle", "grafana", "music", "search", "sillytavern", "syncthing"]
+  default     = ["admin", "auth", "dozzle", "grafana", "music", "search", "sillytavern", "syncthing"]
 }
 
 variable "dkim_cloudflare_key" {

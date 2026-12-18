@@ -1,0 +1,13 @@
+{{define "content" -}}
+<p class="lede">Everything this box lets you administer, one section each.</p>
+<div class="card-grid">
+  <a class="card card-link" href="/minecraft">
+    <header class="card-head">
+      <h2>{{template "icon" "cube"}} Minecraft</h2>
+      {{template "icon" "arrow"}}
+    </header>
+    <p>{{.Data.WorldsUp}} of {{.Data.Worlds}} worlds up</p>
+    <p class="muted">World details, and an RCON console per world.</p>
+  </a>
+</div>
+{{- end}}

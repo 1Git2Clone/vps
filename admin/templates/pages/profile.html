@@ -1,0 +1,39 @@
+{{define "content" -}}
+<div class="stack">
+  <section class="card profile-card" aria-labelledby="who">
+    <span class="avatar avatar-xl" aria-hidden="true">{{template "avatar" .Me}}</span>
+    <div>
+      <h2 id="who">{{.Me.Display}}</h2>
+      <div class="muted">{{.Me.Name}}</div>
+      {{if eq (len .Data.Roles) 1}}<p>{{template "role" .User.Top}}</p>{{end}}
+      {{with .Data.About}}<p class="muted">{{.}}</p>{{else}}<p class="muted">You are not in any role yet. Ask an Admin to add you to a team in Forgejo.</p>{{end}}
+    </div>
+  </section>
+
+  {{range .Data.Roles}}
+  <section class="card" aria-label="{{roleLabel .Role}}">
+    <h2 class="card-title">{{template "role" .Role}} <span class="muted">on {{join .Worlds ", "}}</span></h2>
+    {{template "commands" .Commands}}
+  </section>
+  {{end}}
+
+  <section class="card" aria-labelledby="password-title">
+    <h2 id="password-title" class="card-title">{{template "icon" "key"}} Password</h2>
+    <p class="muted">Your account is your Forgejo account, so your password lives there.</p>
+    <div class="button-row">
+      <a class="button button-primary" href="{{.Data.PasswordURL}}" rel="noopener">{{template "icon" "external"}} Change password in Forgejo</a>
+      <form method="post" action="/profile/password-reset">
+        <button class="button" type="submit"{{if .Data.ResetPending}} disabled{{end}}>
+          {{if .Data.ResetPending}}Reset requested{{else}}Ask an Admin to reset it{{end}}
+        </button>
+      </form>
+    </div>
+    {{if .Data.ResetPending}}<p class="muted">An Admin will reset it in Forgejo and tell you the new one.</p>{{end}}
+  </section>
+
+  <section class="card" aria-labelledby="mine-title">
+    <h2 id="mine-title" class="card-title">Your requests</h2>
+    {{template "request-table" .Data.Mine}}
+  </section>
+</div>
+{{- end}}

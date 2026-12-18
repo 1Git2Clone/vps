@@ -10,6 +10,7 @@ supports.
 | minecraft RCON | password from sops, loopback only; one password per world (25575-25577). `minecraft-scaler` has no password: only mc-router's address reaches it   |
 | serenity bot   | discord token + AI key + db password, all sops                                                                                                     |
 | **kuma**       | **no seeding mechanism** — the first visitor creates the admin account and the route then closes. Create it immediately after the first deploy.    |
+| admin          | members of the Forgejo org `infra.adminOrg`; each one's role is their highest team there. Holds every world's RCON password                        |
 | syncthing      | GUI password from sops via `guiPasswordFile`, declared rather than inherited                                                                       |
 | pages-hook     | HMAC of the Forgejo system webhook; the secret is in sops and must match the hook's Secret field                                                   |
 | **searxng**    | **no accounts at all** — behind the shared Forgejo sign-in; only `forgejoLoginEverywhere` users, as no site list is set                            |
@@ -96,8 +97,18 @@ site:
 
 ```nix
 forgejoLogin = [ ];            # infra.forgejoLoginEverywhere only
-forgejoLogin = [ "friend" ];   # ...plus friend, on this site only
+forgejoLogin = [ 7 ];          # ...plus Forgejo user 7, on this site only
+forgejoOrg = "admin";          # members of that Forgejo org instead
 ```
+
+`forgejoOrg` is for a site with users of its own: the admin page
+(`admin.<domain>`, see `modules/containers/admin.nix`). Caddy copies
+`X-Auth-Request-User` (the user ID), `X-Auth-Request-Preferred-Username` and
+`X-Auth-Request-Groups` from the
+sign-in's answer onto the request, after deleting any copy the client sent,
+and the page reads each user's role from their teams in the org
+(`readonly`, `invites`, `server-mgmt`, `admin`). Who is in which team is
+managed in Forgejo; the page stores no accounts.
 
 ```mermaid
 flowchart TB
@@ -123,7 +134,8 @@ flowchart TB
   renovate bot is an account), so the per-site list is the actual gate. It is
   `infra.forgejoLoginEverywhere` (`modules/options.nix`, never empty) plus the
   site's own, sent as `allowed_emails`; an empty one there would admit any
-  account. Usernames are public on `git.` anyway.
+  account. Both are Forgejo user IDs (the sign-in's `sub`), not usernames, so
+  a rename changes nothing; IDs are public on `git.` anyway.
 - **Tailnet sites only, enforced.** The check is scoped to tailnet peers so
   kuma's probe and the outsider abort still run first; on a public site that
   scope would let everyone else through. An assertion in `caddy.nix` fails the

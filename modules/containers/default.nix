@@ -106,6 +106,7 @@ let
     grafana = "2g";
     kuma = "512m";
     mailserver = "1g";
+    admin = "64m";
     mc-router = "128m";
     navidrome = "512m";
     oauth2-proxy = "128m";
@@ -166,6 +167,7 @@ in
     ./grafana.nix
     ./kuma.nix
     ./mailserver.nix
+    ./admin.nix
     ./mc-router.nix
     ./minecraft.nix
     ./navidrome.nix

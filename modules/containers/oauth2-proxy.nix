@@ -96,13 +96,21 @@ in
       "--oidc-jwks-url=http://forgejo:4242/login/oauth/keys"
       "--code-challenge-method=S256"
 
-      # oauth2-proxy only allowlists "emails". This makes the Forgejo username
-      # the session's email, so a site's `allowed_emails` is a list of
-      # usernames, compared exactly (checkAllowedEmails in 7.15.6). With the
-      # claim not literally `email`, email_verified is not consulted at all.
-      "--oidc-email-claim=preferred_username"
+      # oauth2-proxy only allowlists "emails". This makes the Forgejo user ID
+      # (Forgejo's `sub`) the session's email, so a site's `allowed_emails`
+      # is a list of IDs, compared exactly (checkAllowedEmails in 7.15.6):
+      # stable across renames, unlike usernames. With the claim not literally
+      # `email`, email_verified is not consulted at all.
+      "--oidc-email-claim=sub"
       # See the header: the per-site list is the gate.
       "--email-domain=*"
+      # Forgejo's `groups` claim lists the user's orgs ("org") and teams
+      # ("org:team"), which a site can gate on (`?allowed_groups=`) and the
+      # admin page reads its roles from. --set-xauthrequest puts the username
+      # and groups on the /oauth2/auth answer as X-Auth-Request-*, for caddy
+      # to copy to a site that asks (`forgejoOrg` in caddy.nix).
+      "--scope=openid email profile groups"
+      "--set-xauthrequest=true"
 
       # Straight to Forgejo instead of oauth2-proxy's own "Sign in with"
       # page, which would be one more click with only one button on it.

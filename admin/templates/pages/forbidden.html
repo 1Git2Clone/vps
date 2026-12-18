@@ -1,0 +1,11 @@
+{{define "content" -}}
+<section class="card prose">
+  {{if .User.Top}}
+  <p>This page needs the <strong>{{roleLabel .Data}}</strong> role. You have {{template "role" .User.Top}}.</p>
+  {{else}}
+  <p>You are signed in as <strong>{{.Me.Display}}</strong>{{if .Me.Renamed}} ({{.Me.Name}}){{end}}, but you are not in any of the roles yet.</p>
+  {{end}}
+  <p class="muted">Roles are Forgejo teams; ask an Admin to add you to the right one.</p>
+  <p><a class="button" href="/profile">{{template "icon" "user"}} Your profile</a></p>
+</section>
+{{- end}}

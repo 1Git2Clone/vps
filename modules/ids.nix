@@ -79,6 +79,9 @@ in
       # Retired with Horizon on 2026-12-08. Kept so the horizon group still owns
       # the data left in /var/lib/horizon, and so 3 is never handed out again.
       horizon = 3;
+      # The admin page. Owns /run/admin, where it signals the host (to restart
+      # mc-router, so far), for the same reason as pages-hook.
+      admin = 4;
     };
 
     infra.serviceId = ids;

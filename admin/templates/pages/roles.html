@@ -1,0 +1,54 @@
+{{define "content" -}}
+<div class="stack">
+  <p class="lede">Roles are teams in the Forgejo organisation <code>{{.Data.Org}}</code>. A team gives its role on every
+    world; <code>&lt;world&gt;-&lt;team&gt;</code> (say <code>mc3-server-mgmt</code>) gives it on that world only.
+    Add or remove people there; a change applies when that person next signs in (sign out, then back in).</p>
+
+  <section class="card" aria-labelledby="roles-title">
+    <h2 id="roles-title" class="card-title">Roles</h2>
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Role</th><th scope="col">Can</th><th scope="col">Teams</th></tr></thead>
+      <tbody>
+        {{- range .Data.Roles}}
+        <tr>
+          <td><strong>{{.Label}}</strong></td>
+          <td>{{.About}}</td>
+          <td>
+            <a href="{{.TeamURL}}" rel="noopener">{{.Team}} {{template "icon" "external"}}</a>
+            {{if .PerWorld}}<div class="muted">or <code>mc3-{{.Team}}</code> for one world</div>{{else}}<div class="muted">every world only</div>{{end}}
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="seen-title">
+    <h2 id="seen-title" class="card-title">People who have used this page</h2>
+    {{with .Data.Users}}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">User</th><th scope="col">Every world</th>
+        {{- range $.Data.Worlds}}<th scope="col">{{.}}</th>{{end}}
+        <th scope="col">Last seen</th>
+      </tr></thead>
+      <tbody>
+        {{- range .}}
+        <tr>
+          <td>{{template "who" (person .ID .Name)}}</td>
+          <td>{{if .Role}}{{template "role" .Role}}{{else}}<span class="muted">–</span>{{end}}</td>
+          {{- range .Worlds}}<td>{{if .}}{{template "role" .}}{{else}}<span class="muted">–</span>{{end}}</td>{{end}}
+          <td>{{ago .Last}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    </div>
+    <p class="muted">As of each person's last visit. A dash under a world means their every-world role applies there.</p>
+    {{else}}<p class="muted">Nobody yet.</p>{{end}}
+  </section>
+</div>
+{{- end}}

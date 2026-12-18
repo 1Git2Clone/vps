@@ -1,0 +1,72 @@
+{{/* The Minecraft section's parts. */}}
+
+{{/* Every world as a card. Takes minecraftData. */}}
+{{define "worlds" -}}
+<div class="card-grid card-grid-wide">
+  {{- range .Worlds}}{{template "world-card" .}}{{end}}
+</div>
+{{- end}}
+
+{{/* One world. Takes a WorldStatus. */}}
+{{define "world-card" -}}
+<article class="card world" aria-labelledby="world-{{.Name}}">
+  <header class="card-head">
+    <h3 id="world-{{.Name}}">{{.Name}}</h3>
+    {{template "badge" .Up}}
+  </header>
+  {{with .MOTD}}<p class="motd">{{.}}</p>{{end}}
+  <dl class="facts">
+    <div><dt>Address</dt><dd>{{range $i, $h := .Hosts}}{{if $i}} {{end}}<code>{{$h}}</code>{{end}}</dd></div>
+    <div><dt>Version</dt><dd>Minecraft {{.Minecraft}}{{with .Fabric}} · Fabric {{.}}{{end}}</dd></div>
+    <div><dt>Pack</dt><dd>{{.Pack}}</dd></div>
+    <div><dt>Memory</dt><dd>{{.Memory}} max heap</dd></div>
+    <div><dt>Players</dt><dd>
+      {{- if .Up}}{{.Online}} / {{.MaxPlayers}}{{with .Players}} · {{join . ", "}}{{end}}
+      {{- else}}<span class="muted">asleep, wakes on join</span>{{end -}}
+    </dd></div>
+    <div><dt>Container</dt><dd><code>{{.Container}}</code></dd></div>
+  </dl>
+  <footer class="card-actions">
+    <a class="button button-primary" href="/minecraft/rcon?world={{.Name}}">{{template "icon" "terminal"}} Manage world</a>
+  </footer>
+</article>
+{{- end}}
+
+{{/* The RCON console: output first, the command line under it, like a
+    terminal. Takes rconData. Without JS the form still posts and the browser
+    shows the plain-text answer. */}}
+{{define "rcon-console" -}}
+<section class="card console-card" aria-label="RCON console">
+  <div id="rcon-log" class="console" role="log" aria-live="polite" aria-label="Command output">
+    <p class="console-empty">No commands yet. A command on a sleeping world wakes it (up to three minutes), then puts it back to sleep.</p>
+  </div>
+
+  <form id="rcon-form" class="rcon-form" method="post" action="/minecraft/rcon">
+    <div class="field">
+      <label for="rcon-world">World</label>
+      <select id="rcon-world" name="world">
+        {{- range .Worlds}}
+        <option value="{{.Name}}"{{if eq .Name $.Selected}} selected{{end}}>{{with .Hosts}}{{index . 0}}{{else}}{{.Name}}{{end}}</option>
+        {{- end}}
+      </select>
+    </div>
+    <div class="field field-grow">
+      <label for="rcon-command">Command</label>
+      <div class="input-group">
+        <span class="input-prefix" aria-hidden="true">/</span>
+        <input id="rcon-command" name="command" required autocomplete="off" spellcheck="false"
+               placeholder="whitelist add Steve" autofocus>
+        <button class="button button-primary" type="submit">Run</button>
+      </div>
+    </div>
+  </form>
+
+  {{/* Cloned by rcon.js for each command; filled with textContent only. */}}
+  <template id="rcon-entry">
+    <article class="console-entry">
+      <header><span class="console-world"></span><code class="console-command"></code><time class="console-time"></time></header>
+      <pre class="console-output"></pre>
+    </article>
+  </template>
+</section>
+{{- end}}

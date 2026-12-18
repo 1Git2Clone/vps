@@ -1,0 +1,35 @@
+{{define "content" -}}
+<div class="stack">
+  <section class="card" aria-labelledby="pending-title">
+    <h2 id="pending-title" class="card-title">Waiting for you</h2>
+    {{with .Data.Pending}}
+    <ul class="request-list">
+      {{- range .}}
+      <li class="request">
+        <div>
+          <div><strong>{{template "who" (person .UserID .UserName)}}</strong> wants {{template "request-what" .}}</div>
+          <div class="muted">#{{.ID}} · {{ago .Created}}</div>
+          {{if eq .Kind "password-reset"}}<p class="muted">Reset it in Forgejo's site admin (Users), tell them the new password, then mark it done.</p>{{end}}
+        </div>
+        <div class="button-row">
+          {{if eq .Kind "rcon"}}
+          <form method="post" action="/requests/{{.ID}}/approve"><button class="button button-primary" type="submit">Approve and run</button></form>
+          {{else}}
+          <form method="post" action="/requests/{{.ID}}/done"><button class="button button-primary" type="submit">Mark done</button></form>
+          {{end}}
+          <form method="post" action="/requests/{{.ID}}/reject"><button class="button" type="submit">Reject</button></form>
+        </div>
+      </li>
+      {{- end}}
+    </ul>
+    {{else}}
+    <p class="muted">Nothing is waiting.</p>
+    {{end}}
+  </section>
+
+  <section class="card" aria-labelledby="decided-title">
+    <h2 id="decided-title" class="card-title">Recently decided</h2>
+    {{template "request-table" .Data.Decided}}
+  </section>
+</div>
+{{- end}}

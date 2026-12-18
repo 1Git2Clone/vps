@@ -1,0 +1,14 @@
+{{define "content" -}}
+{{template "rcon-console" .Data}}
+{{/* One panel per world; rcon.js shows the picked world's. Without JS, the
+    world the page opened with. */}}
+<details class="card commands-card">
+  <summary>What you can run on this world</summary>
+  {{- range .Data.Worlds}}
+  <div data-commands-for="{{.Name}}"{{if ne .Name $.Data.Selected}} hidden{{end}}>
+    <p>On <strong>{{.Name}}</strong> you are {{template "role" .Commands.Role}}.</p>
+    {{template "commands" .Commands}}
+  </div>
+  {{- end}}
+</details>
+{{- end}}
