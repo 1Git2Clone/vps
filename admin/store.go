@@ -413,11 +413,22 @@ func (s *store) insertEvent(e Event) {
 		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, chainLock); err != nil {
 			return err
 		}
+		var headID int64
 		var prev string
-		err = tx.QueryRow(`SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev)
+		err = tx.QueryRow(`SELECT id, hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&headID, &prev)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		// The anchor moves only from the entry it names. If the newest entry
+		// is not that one, entries were cut off the end (or the anchor could
+		// not be written last time): this entry still goes in, but the anchor
+		// stays put, so the check keeps failing until someone looks. Moving
+		// it would hide the cut.
+		anchorID, anchorHash, err := s.readAnchor()
+		if err != nil {
+			return err
+		}
+		moveAnchor := anchorID == 0 || anchorID == headID && anchorHash == prev
 		e.Hash = s.chainHash(prev, e)
 		if err := tx.QueryRow(`INSERT INTO audit (at, user_id, user_name, action, world, detail, result, hash)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -426,6 +437,10 @@ func (s *store) insertEvent(e Event) {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+		if !moveAnchor {
+			log.Printf("AUDIT LOG: the newest entry is #%d but the anchor names #%d; not moving the anchor", headID, anchorID)
+			return nil
 		}
 		return s.writeAnchor(e.ID, e.Hash)
 	}()

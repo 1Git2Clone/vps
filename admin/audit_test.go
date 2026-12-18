@@ -134,6 +134,11 @@ func TestAuditChainCatchesCutEnds(t *testing.T) {
 	if _, broken := testStore.verifyChain(); broken != last {
 		t.Fatalf("broken at %d, want the deleted %d", broken, last)
 	}
+	// The page carries on logging, and that does not paper over the cut.
+	manager.rcon(h, "mc1", "say c")
+	if _, broken := testStore.verifyChain(); broken != last {
+		t.Fatalf("after a new entry: broken at %d, want the deleted %d", broken, last)
+	}
 }
 
 func TestAuditChainNeedsTheKey(t *testing.T) {
