@@ -237,8 +237,11 @@ in
       postgresql-admin-setup = {
         description = "Set the ${role} role password and the ${db} schema";
         wantedBy = [ "multi-user.target" ];
-        after = [ "postgresql.service" ];
-        requires = [ "postgresql.service" ];
+        # postgresql-setup, not just postgresql: that is the unit that runs
+        # ensureDatabases/ensureUsers, so before it the role does not exist
+        # ("role admin_page does not exist", the first deploy of this).
+        after = [ "postgresql-setup.service" ];
+        requires = [ "postgresql-setup.service" ];
         path = [ config.services.postgresql.package ];
         serviceConfig = {
           Type = "oneshot";
