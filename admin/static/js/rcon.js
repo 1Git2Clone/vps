@@ -70,7 +70,14 @@ export function initRcon(doc) {
     const entry = startEntry();
     const pending = send(form); // reads the form before its controls are disabled
     setBusy(form, true);
+    // A sleeping world is started first, which the server cannot report as it
+    // goes (the answer is one plain-text reply), so say it here instead.
+    const slow = setTimeout(() => {
+      setText(entry, ".console-output",
+        `Still running. If ${world.value} was asleep, it is starting up: that takes from 30 seconds to 3 minutes. It then stays up for 10 minutes after your last command.`);
+    }, 3000);
     const result = await pending;
+    clearTimeout(slow);
     setBusy(form, false);
 
     entry.classList.remove("is-running");

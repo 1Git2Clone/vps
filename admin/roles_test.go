@@ -352,7 +352,7 @@ func TestApprovals(t *testing.T) {
 func TestStorePersists(t *testing.T) {
 	h, _ := upServer(t)
 	inviter.rcon(h, "mc1", "whitelist remove Steve")
-	again, err := openStore(testStore.path)
+	again, err := openStore(testDSN, "")
 	if err != nil {
 		t.Fatal(err)
 	}

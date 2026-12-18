@@ -38,7 +38,7 @@
 {{define "rcon-console" -}}
 <section class="card console-card" aria-label="RCON console">
   <div id="rcon-log" class="console" role="log" aria-live="polite" aria-label="Command output">
-    <p class="console-empty">No commands yet. A command on a sleeping world wakes it (up to three minutes), then puts it back to sleep.</p>
+    <p class="console-empty">No commands yet. A command on a sleeping world wakes it (up to three minutes); it goes back to sleep ten minutes after the last command, unless someone is on.</p>
   </div>
 
   <form id="rcon-form" class="rcon-form" method="post" action="/minecraft/rcon">

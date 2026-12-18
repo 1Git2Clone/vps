@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -131,7 +133,9 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	var scaled []string
 	scaler := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		scaledMu.Lock()
 		scaled = append(scaled, string(b))
+		scaledMu.Unlock()
 		up.Store(strings.Contains(string(b), `"action":"up"`))
 	}))
 	t.Cleanup(scaler.Close)
@@ -153,17 +157,43 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 		forgejoURL:   "https://git.example",
 	}
 	var err error
-	if s.store, err = openStore(filepath.Join(t.TempDir(), "state.json")); err != nil {
+	testDBName, testDSN = testDB(t)
+	if s.store, err = openStore(testDSN, ""); err != nil {
 		t.Fatal(err)
 	}
+	s.store.chainKey = []byte("test key, 32 bytes or more, ok..")
+	s.store.anchor = filepath.Join(t.TempDir(), "audit-anchor")
 	testStore = s.store
+	var forgejoURL string
+	testTeams, forgejoURL = newFakeTeams(t)
+	s.forgejo = newForgejo(forgejoURL, "tok", s.org)
+	// Each test user's tailnet IP (see as.do) is a device of theirs.
+	var devices []tailnetDevice
+	for _, u := range []as{admin, manager, inviter, reader, nobody, seeded} {
+		devices = append(devices, tailnetDevice{IPs: []string{u.ip()}, Name: u.name + "-laptop", Owner: u.name + "@github", Addr: "203.0.113.7:41641"})
+	}
+	snapshot, _ := json.Marshal(devices)
+	s.tailnet = &tailnet{path: filepath.Join(t.TempDir(), "tailnet.json")}
+	if err := os.WriteFile(s.tailnet.path, snapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testSrv = s
+	t.Cleanup(func() { s.store.db.Close() })
 	directory = nil // usernames only, unless a test sets a fake Forgejo
 	wakeEvery = time.Millisecond
+	sleepAfter = 50 * time.Millisecond
 	return s.routes(), &scaled, trigger
 }
 
-// testStore is the last testServer's store, for tests that look inside.
-var testStore *store
+// testStore is the last testServer's store, for tests that look inside,
+// testDBName and testDSN its database, testSrv the server itself and
+// testTeams its fake Forgejo teams.
+var (
+	testStore           *store
+	testDBName, testDSN string
+	testSrv             *server
+	testTeams           *fakeTeams
+)
 
 // as is a user as caddy would present them: a name and Forgejo groups.
 type as struct {
@@ -180,6 +210,9 @@ var (
 	seeded  = as{99, "root", "admin"} // in ADMINS, in no team
 )
 
+// ip is u's tailnet IP, as caddy would report it.
+func (u as) ip() string { return fmt.Sprintf("100.100.0.%d", u.id) }
+
 func (u as) do(h http.Handler, method, path string, form url.Values, header ...string) *httptest.ResponseRecorder {
 	var body *strings.Reader
 	if form != nil {
@@ -192,6 +225,7 @@ func (u as) do(h http.Handler, method, path string, form url.Values, header ...s
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	if u.name != "" {
+		req.Header.Set("X-Forwarded-For", u.ip())
 		req.Header.Set("X-Auth-Request-User", strconv.FormatInt(u.id, 10))
 		req.Header.Set("X-Auth-Request-Preferred-Username", u.name)
 		req.Header.Set("X-Auth-Request-Groups", u.groups)
@@ -220,17 +254,39 @@ func echo(c string) string {
 	return "ran " + c
 }
 
+// scaledMu guards the fake scaler's record, which its handler and the
+// sleep countdowns write from their own goroutines.
+var scaledMu sync.Mutex
+
+func scalerCalls(scaled *[]string) string {
+	scaledMu.Lock()
+	defer scaledMu.Unlock()
+	return strings.Join(*scaled, " ")
+}
+
 func TestSleepingWorldIsWokenAndPutBack(t *testing.T) {
 	var up atomic.Bool
 	h, scaled, _ := testServer(t, &up, echo)
+	upCall := `{"action":"up","backend":"127.0.0.1:25565"}`
+	downCall := `{"action":"down","backend":"127.0.0.1:25565"}`
 
-	rec := post(h, "mc1", "/say hi")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ran say hi") {
-		t.Fatalf("got %d %q", rec.Code, rec.Body)
+	// Two commands in a row wake it once, and it stays up between them.
+	for _, c := range []string{"/say hi", "/say again"} {
+		rec := post(h, "mc1", c)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ran "+strings.TrimPrefix(c, "/")) {
+			t.Fatalf("%s: got %d %q", c, rec.Code, rec.Body)
+		}
 	}
-	want := []string{`{"action":"up","backend":"` + "127.0.0.1:25565" + `"}`, `{"action":"down","backend":"127.0.0.1:25565"}`}
-	if strings.Join(*scaled, " ") != strings.Join(want, " ") {
-		t.Fatalf("scaler got %v, want %v", *scaled, want)
+	if got := scalerCalls(scaled); got != upCall {
+		t.Fatalf("after two commands the scaler got %q, want one wake", got)
+	}
+	// sleepAfter on from the last command, it goes back to sleep.
+	deadline := time.Now().Add(2 * time.Second)
+	for scalerCalls(scaled) != upCall+" "+downCall {
+		if time.Now().After(deadline) {
+			t.Fatalf("scaler got %q, want a wake then a sleep", scalerCalls(scaled))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

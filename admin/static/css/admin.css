@@ -519,3 +519,24 @@ input:user-invalid { border-color: var(--danger); }
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
 }
+
+/* Audit log actions; approved, rejected, failed and done reuse the request statuses above. */
+.status-ran, .status-granted { color: var(--ok); background: var(--ok-bg); }
+.status-refused, .status-revoked, .status-new { color: var(--danger); background: rgb(248 113 113 / 0.12); }
+.status-requested, .status-changed { color: #fbbf24; background: rgb(251 191 36 / 0.12); }
+.status-viewed, .status-baseline { color: var(--muted); background: var(--idle-bg); }
+
+/* Fixed columns: what a row holds, an opened answer included, never moves them. */
+.audit-table { table-layout: fixed; min-width: 64rem; }
+.audit-when { width: 11rem; }
+.audit-who { width: 11rem; }
+.audit-from { width: 13rem; }
+.audit-what { width: 8rem; }
+.audit-target { width: 10rem; }
+.audit-table td { overflow-wrap: anywhere; }
+.audit-details code { white-space: pre-wrap; }
+.audit-result { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.audit-change { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-2); margin: var(--space-1) 0 0; }
+.audit-change dt { color: var(--muted); }
+.audit-change dd { margin: 0; white-space: pre-wrap; }
+.audit-filter { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }

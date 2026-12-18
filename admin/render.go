@@ -36,6 +36,7 @@ var nav = []navItem{
 	}},
 	{Path: "/requests", Label: "Requests", Icon: "inbox", Need: RoleServer},
 	{Path: "/roles", Label: "Roles", Icon: "users", Need: RoleAdmin},
+	{Path: "/audit", Label: "Audit log", Icon: "shield", Need: RoleAdmin},
 }
 
 // navFor is the nav as u may see it.
@@ -94,6 +95,14 @@ var funcs = template.FuncMap{
 	"freeAdds":  func() int { return freeAddsPerDay },
 	// navLink pairs a nav entry with the current path for the "nav-link"
 	// partial, which cannot reach the page's own fields from inside a range.
+	// auditChoice is one filter's select on the audit page.
+	"auditChoice": func(id, name, label string, values []string, selected string) any {
+		return struct {
+			ID, Name, Label string
+			Values          []string
+			Selected        string
+		}{id, name, label, values, selected}
+	},
 	"navLink": func(item navItem, current string) any {
 		return struct {
 			Item    navItem

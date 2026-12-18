@@ -2,10 +2,10 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -19,19 +19,38 @@ var invitePolicy = fmt.Sprintf(
 // runAsUser applies the roles to one RCON command: refuse it, run it, or
 // turn it into a request for approval. It answers with plain text.
 func (s *server) runAsUser(w http.ResponseWriter, u User, wd World, command string) {
+	refuse := func(why string, code int, msg string) {
+		s.auditAs(u, Event{Module: ModMinecraft, Action: AuditRefused, Target: wd.Name, Detail: command, Result: why})
+		http.Error(w, msg, code)
+	}
 	need, action, player := classify(command)
 	role := u.On(wd.Name)
 	if role < need {
-		http.Error(w, fmt.Sprintf("%q needs the %s role; on %s you have %s.", command, need, wd.Name, role), http.StatusForbidden)
+		refuse("needs "+need.String(), http.StatusForbidden,
+			fmt.Sprintf("%q needs the %s role; on %s you have %s.", command, need, wd.Name, role))
+		return
+	}
+	// Everyone, Admins too: the case this guards against is an account in
+	// the wrong hands, and a role says nothing about that.
+	if !s.store.allow(fmt.Sprintf("command %d", u.ID), commandsPerMin) {
+		refuse("over the per-minute limit", http.StatusTooManyRequests,
+			fmt.Sprintf("You can run %d commands a minute. Wait a minute and try again.", commandsPerMin))
 		return
 	}
 	limited := action != ActionOther && role < RoleServer
-	if limited && !s.store.allowWhitelistAction(u.ID) {
-		http.Error(w, fmt.Sprintf("You can change the whitelist %d times a minute. Wait a minute and try again.", whitelistPerMin), http.StatusTooManyRequests)
+	if limited && !s.store.allow(fmt.Sprintf("whitelist %d", u.ID), whitelistPerMin) {
+		refuse("over the whitelist per-minute limit", http.StatusTooManyRequests,
+			fmt.Sprintf("You can change the whitelist %d times a minute. Wait a minute and try again.", whitelistPerMin))
 		return
 	}
 
-	s.mu.Lock()
+	// One command at a time (see server.mu). A second one, say from another
+	// window, is refused rather than left hanging behind a world's wake.
+	if !s.mu.TryLock() {
+		refuse("another command was running", http.StatusConflict,
+			"Another command is still running (a world may be waking up). Try again when it has finished.")
+		return
+	}
 	defer s.mu.Unlock()
 	if limited && (action == ActionWhitelistRemove || s.store.freeAddsLeft(u.ID) <= 0) {
 		req := s.store.addRequest(Request{Kind: KindRCON, UserID: u.ID, UserName: u.Name, World: wd.Name, Command: command})
@@ -39,20 +58,30 @@ func (s *server) runAsUser(w http.ResponseWriter, u User, wd World, command stri
 		if action == ActionWhitelistAdd {
 			why = fmt.Sprintf("You have used your %d adds for today, so this one needs approval.", freeAddsPerDay)
 		}
-		log.Printf("%s: %s on %s: request #%d", u, command, wd.Name, req.ID)
+		s.auditAs(u, Event{Module: ModRequests, Action: AuditRequested, Target: fmt.Sprintf("request #%d", req.ID),
+			Detail: wd.Name + ": " + command})
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusAccepted)
 		fmt.Fprintf(w, "%s\nSent as request #%d for %s. Someone with Server Management on %s will approve or reject it; your profile shows how it went.\n", why, req.ID, player, wd.Name)
 		return
 	}
 
-	log.Printf("%s: %s on %s", u, command, wd.Name)
 	out, err := s.execute(wd, command)
+	s.auditAs(u, commandEvent(wd.Name, command, out, err))
 	if err == nil && limited {
 		s.store.recordAdd(u.ID)
 		out += fmt.Sprintf("\nYou have %d of %d adds left today.", s.store.freeAddsLeft(u.ID), freeAddsPerDay)
 	}
 	writeResult(w, out, err)
+}
+
+// commandEvent is the audit entry for a command that was run on world.
+func commandEvent(world, command, out string, err error) Event {
+	e := Event{Module: ModMinecraft, Action: AuditRan, Target: world, Detail: command, Result: out}
+	if err != nil {
+		e.Action, e.Result = AuditFailed, strings.TrimSpace(out+"\n"+err.Error())
+	}
+	return e
 }
 
 func writeResult(w http.ResponseWriter, out string, err error) {
@@ -115,21 +144,33 @@ func (s *server) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that request is already decided", http.StatusConflict)
 		return
 	}
-	log.Printf("%s: %s request #%d (%s by %s)", u, verb, id, req.Command, req.UserName)
-	if status == StatusApproved {
-		wd, ok := s.world(req.World) // canDecide checked the world
-		if !ok {
-			s.store.finish(id, StatusFailed, "that world no longer exists")
+	what := "password reset"
+	if req.Kind == KindRCON {
+		what = req.Command
+	}
+	e := Event{Module: ModRequests, Action: status, Target: fmt.Sprintf("request #%d", id),
+		Detail: fmt.Sprintf("by %s (#%d): %s", req.UserName, req.UserID, what)}
+	if req.World != "" {
+		e.Detail = fmt.Sprintf("by %s (#%d): %s: %s", req.UserName, req.UserID, req.World, what)
+	}
+	if status != StatusApproved {
+		s.auditAs(u, e)
+	} else if wd, ok := s.world(req.World); !ok { // canDecide checked the world
+		s.store.finish(id, StatusFailed, "that world no longer exists")
+		e.Action, e.Result = AuditFailed, "that world no longer exists"
+		s.auditAs(u, e)
+	} else {
+		s.mu.Lock()
+		out, err := s.execute(wd, req.Command)
+		s.mu.Unlock()
+		if err != nil {
+			s.store.finish(id, StatusFailed, out+"\n"+err.Error())
+			e.Action, e.Result = AuditFailed, strings.TrimSpace(out+"\n"+err.Error())
 		} else {
-			s.mu.Lock()
-			out, err := s.execute(wd, req.Command)
-			s.mu.Unlock()
-			if err != nil {
-				s.store.finish(id, StatusFailed, out+"\n"+err.Error())
-			} else {
-				s.store.finish(id, StatusApproved, out)
-			}
+			s.store.finish(id, StatusApproved, out)
+			e.Result = out
 		}
+		s.auditAs(u, e)
 	}
 	http.Redirect(w, r, "/requests", http.StatusSeeOther)
 }
@@ -192,17 +233,19 @@ func (s *server) requestReset(w http.ResponseWriter, r *http.Request) {
 	})
 	if len(pending) == 0 {
 		req := s.store.addRequest(Request{Kind: KindPasswordReset, UserID: u.ID, UserName: u.Name})
-		log.Printf("%s: asked for a password reset, request #%d", u, req.ID)
+		s.auditAs(u, Event{Module: ModRequests, Action: AuditRequested, Target: fmt.Sprintf("request #%d", req.ID), Detail: "password reset"})
 	}
 	http.Redirect(w, r, "/profile", http.StatusSeeOther)
 }
 
 // rolesData is the Roles page.
 type rolesData struct {
-	Roles  []roleRow
-	Worlds []string
-	Users  []seenRow
-	Org    string
+	Roles   []roleRow
+	Worlds  []string
+	Users   []seenRow
+	Org     string
+	Members []memberRow // per Forgejo, as of the last look (roles.go)
+	Teams   []string    // every role team, for the grant form
 }
 
 type roleRow struct {
@@ -219,7 +262,7 @@ type seenRow struct {
 }
 
 func (s *server) rolesPage(w http.ResponseWriter, r *http.Request) {
-	data := rolesData{Org: s.org, Worlds: s.worldNames()}
+	data := rolesData{Org: s.org, Worlds: s.worldNames(), Members: s.memberRows(), Teams: s.roleTeams()}
 	for i := len(roles) - 1; i >= 0; i-- {
 		x := roles[i]
 		data.Roles = append(data.Roles, roleRow{x.Label, x.Team, x.About, s.forgejoURL + "/org/" + s.org + "/teams/" + x.Team, x.Role != RoleAdmin})
