@@ -563,6 +563,8 @@ let
       upstream = "sillytavern:8000";
       tailnet = true;
       healthPath = "/";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
       # The first load fetches hundreds of separate frontend/extension assets.
       # The default 300/min blocked /api/settings/save during persona setup.
       # Leave room for reloads; the login endpoint has its own tighter limit.
@@ -604,6 +606,8 @@ let
       upstream = "dozzle:8080";
       tailnet = true;
       healthPath = "/healthcheck";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       # status.<domain> AGAIN, on the tailnet listener and with /socket.io/
@@ -614,6 +618,8 @@ let
       upstream = "kuma:3001";
       tailnet = true;
       healthPath = "/api/entry-page";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       # mail.<domain> AGAIN: the only copy that serves roundcube.
@@ -622,6 +628,8 @@ let
       tailnet = true;
       # Roundcube has no health route; its login page is the cheapest 200.
       healthPath = "/";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
 
       # Roundcube's login form posts to `/?_task=login`. Roundcube also locks
       # an account after 3 failures a minute (login_rate_limit), but only per
@@ -660,6 +668,8 @@ let
       upstream = "${dockerBridgeGateway}:3000";
       tailnet = true;
       healthPath = "/api/health";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
     }
     {
       host = "syncthing.${domain}";
@@ -668,6 +678,8 @@ let
       upstream = "${dockerBridgeGateway}:8384";
       tailnet = true;
       healthPath = "/rest/noauth/health";
+      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
+      forgejoLogin = [ ];
 
       # The GUI polls several REST endpoints every few seconds.
       rateLimit = {

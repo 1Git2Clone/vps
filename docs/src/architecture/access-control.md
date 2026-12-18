@@ -91,7 +91,11 @@ itself and take webmail down for everyone.
 
 ## Forgejo sign-in, for sites with no accounts
 
-searxng has no concept of a user, so authentication is the proxy's job. Any
+Every tailnet member reaches caddy (the tailnet policy grants `tag:vps:53,80,443`
+to `autogroup:member`), so every tailnet site except music, auth and git sets
+`forgejoLogin = [ ]` (or `forgejoOrg`, for the admin page), whatever its own
+login. searxng has no concept of a user at all, so there the gate is the only
+authentication. Any
 tailnet site can hand that job to the shared gate with one line in its caddy
 site:
 
