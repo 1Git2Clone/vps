@@ -224,10 +224,10 @@
 	//            rather than names because that is how the console wrote them.
 	"nodeAttrs": [
 		{"target": ["autogroup:member"], "attr": ["funnel"]},
-		{"target": ["100.108.24.65"], "attr": ["mullvad"]},
 		{"target": ["100.111.243.14"], "attr": ["mullvad"]},
 		{"target": ["100.95.190.17"], "attr": ["mullvad"]},
-		{"target": ["100.90.44.89"], "attr": ["mullvad"]},
+		{"target": ["100.95.57.88"], "attr": ["mullvad"]},
+		{"target": ["100.92.5.118"], "attr": ["mullvad"]},
 	],
 
 	// Run by the PROVIDER AT APPLY TIME against the real API, so a rule that
@@ -332,10 +332,10 @@
 				"vps:8880",
 				"vps:22000",
 				"tag:friends-ssh:22",
-				"100.108.24.65:22",
 				"100.111.243.14:22",
 				"100.95.190.17:22",
-				"100.90.44.89:22",
+				"100.95.57.88:22",
+				"100.92.5.118:22",
 			],
 		},
 	],
