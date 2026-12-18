@@ -98,7 +98,7 @@ site:
 ```nix
 forgejoLogin = [ ];            # infra.forgejoLoginEverywhere only
 forgejoLogin = [ 7 ];          # ...plus Forgejo user 7, on this site only
-forgejoOrg = "admin";          # members of that Forgejo org instead
+forgejoOrg = "staff";          # members of that Forgejo org instead
 ```
 
 `forgejoOrg` is for a site with users of its own: the admin page

@@ -446,7 +446,7 @@
 
     adminOrg = lib.mkOption {
       type = lib.types.str;
-      default = "admin";
+      default = "staff";
       description = ''
         The Forgejo organisation whose members may open admin.<domain>. Its
         teams `readonly`, `invites`, `server-mgmt` and `admin` are the
@@ -454,6 +454,7 @@
         nowhere here.
 
         Not "hutao": organisations and users share Forgejo's namespace.
+        Not "admin" either: Forgejo reserves that name for its site admin.
       '';
     };
 
