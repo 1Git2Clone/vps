@@ -4,7 +4,8 @@
 // Forgejo does the people: caddy only lets members of the Forgejo
 // organisation ORG in, and each user's role is the highest of the org's teams
 // they are in (identity.go). The page keeps no accounts, only what waits on
-// an approval (store.go). See modules/containers/admin.nix.
+// an approval and the audit log, in SQLite (store.go). See
+// modules/containers/admin.nix.
 //
 // Environment:
 //
@@ -18,7 +19,11 @@
 //	FORGEJO_URL               for links to account settings and teams
 //	FORGEJO_API               Forgejo inside the box, for display names and avatars
 //	SIGN_OUT_URL              oauth2-proxy's sign-out
-//	STATE_FILE                the JSON file requests and limits live in
+//	PGHOST, PGDATABASE, PGUSER, PGPASSWORD
+//	                          the Postgres database (schema.sql): requests,
+//	                          limits, the audit log
+//	OLD_STATE_FILE            the JSON file the page kept before Postgres,
+//	                          imported once if it is there
 //	LISTEN                    default :8080
 package main
 
@@ -30,6 +35,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 type server struct {
@@ -50,6 +57,10 @@ type server struct {
 	// request's "back to sleep" cannot stop a world another just woke. Fine
 	// for a handful of admins; per-world locks with a wake count if not.
 	mu sync.Mutex
+
+	// chainBroken is whether the audit log's hash chain failed its last check
+	// (watchChain); /healthz reports it, so kuma alerts on a broken one.
+	chainBroken atomic.Bool
 }
 
 func main() {
@@ -79,8 +90,8 @@ func main() {
 	}
 	directory = newPeople(os.Getenv("FORGEJO_API"), s.forgejoURL)
 	var err error
-	if s.store, err = openStore(os.Getenv("STATE_FILE")); err != nil {
-		log.Fatalf("STATE_FILE: %v", err)
+	if s.store, err = openStore("", os.Getenv("OLD_STATE_FILE")); err != nil {
+		log.Fatalf("database: %v", err)
 	}
 	if err := json.Unmarshal([]byte(os.Getenv("WORLDS")), &s.worlds); err != nil {
 		log.Fatalf("WORLDS: %v", err)
@@ -98,6 +109,7 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
+	go s.watchChain(time.Hour)
 	log.Printf("listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, s.routes()))
 }
@@ -113,13 +125,18 @@ func (s *server) routes() http.Handler {
 	app.HandleFunc("GET /requests", s.need(RoleServer, s.requestsPage))
 	app.HandleFunc("POST /requests/{id}/{verb}", s.need(RoleServer, s.decide))
 	app.HandleFunc("GET /roles", s.need(RoleAdmin, s.rolesPage))
+	app.HandleFunc("GET /audit", s.need(RoleAdmin, s.auditPage))
 	// A user with no role yet still gets their profile, to see why.
 	app.HandleFunc("GET /profile", s.profilePage)
 	app.HandleFunc("POST /profile/password-reset", s.requestReset)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.FileServerFS(static))
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if s.chainBroken.Load() {
+			http.Error(w, "the audit log's hash chain does not check out, see /audit", http.StatusServiceUnavailable)
+		}
+	})
 	mux.Handle("/", s.identify(app))
 	// The sign-in cookie is on the parent domain, so every other site under
 	// it is same-site and its Lax cookie rides along on their POSTs. This

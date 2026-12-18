@@ -519,3 +519,9 @@ input:user-invalid { border-color: var(--danger); }
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
 }
+
+/* Audit log actions; approved, rejected, failed and done reuse the request statuses above. */
+.status-ran { color: var(--ok); background: var(--ok-bg); }
+.status-refused { color: var(--danger); background: rgb(248 113 113 / 0.12); }
+.status-requested, .status-role { color: #fbbf24; background: rgb(251 191 36 / 0.12); }
+.audit-result { margin: var(--space-1) 0 0; white-space: pre-wrap; max-width: 60ch; }

@@ -2,10 +2,10 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,11 +22,13 @@ func (s *server) runAsUser(w http.ResponseWriter, u User, wd World, command stri
 	need, action, player := classify(command)
 	role := u.On(wd.Name)
 	if role < need {
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: AuditRefused, World: wd.Name, Detail: command, Result: "needs " + need.String()})
 		http.Error(w, fmt.Sprintf("%q needs the %s role; on %s you have %s.", command, need, wd.Name, role), http.StatusForbidden)
 		return
 	}
 	limited := action != ActionOther && role < RoleServer
 	if limited && !s.store.allowWhitelistAction(u.ID) {
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: AuditRefused, World: wd.Name, Detail: command, Result: "over the per-minute limit"})
 		http.Error(w, fmt.Sprintf("You can change the whitelist %d times a minute. Wait a minute and try again.", whitelistPerMin), http.StatusTooManyRequests)
 		return
 	}
@@ -39,20 +41,29 @@ func (s *server) runAsUser(w http.ResponseWriter, u User, wd World, command stri
 		if action == ActionWhitelistAdd {
 			why = fmt.Sprintf("You have used your %d adds for today, so this one needs approval.", freeAddsPerDay)
 		}
-		log.Printf("%s: %s on %s: request #%d", u, command, wd.Name, req.ID)
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: AuditRequested, World: wd.Name, Detail: fmt.Sprintf("request #%d: %s", req.ID, command)})
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusAccepted)
 		fmt.Fprintf(w, "%s\nSent as request #%d for %s. Someone with Server Management on %s will approve or reject it; your profile shows how it went.\n", why, req.ID, player, wd.Name)
 		return
 	}
 
-	log.Printf("%s: %s on %s", u, command, wd.Name)
 	out, err := s.execute(wd, command)
+	s.store.audit(commandEvent(u, wd.Name, command, out, err))
 	if err == nil && limited {
 		s.store.recordAdd(u.ID)
 		out += fmt.Sprintf("\nYou have %d of %d adds left today.", s.store.freeAddsLeft(u.ID), freeAddsPerDay)
 	}
 	writeResult(w, out, err)
+}
+
+// commandEvent is the audit entry for a command that was run.
+func commandEvent(u User, world, detail, out string, err error) Event {
+	e := Event{UserID: u.ID, UserName: u.Name, Action: AuditRan, World: world, Detail: detail, Result: out}
+	if err != nil {
+		e.Action, e.Result = AuditFailed, strings.TrimSpace(out+"\n"+err.Error())
+	}
+	return e
 }
 
 func writeResult(w http.ResponseWriter, out string, err error) {
@@ -115,21 +126,30 @@ func (s *server) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that request is already decided", http.StatusConflict)
 		return
 	}
-	log.Printf("%s: %s request #%d (%s by %s)", u, verb, id, req.Command, req.UserName)
-	if status == StatusApproved {
-		wd, ok := s.world(req.World) // canDecide checked the world
-		if !ok {
-			s.store.finish(id, StatusFailed, "that world no longer exists")
+	what := "password reset"
+	if req.Kind == KindRCON {
+		what = req.Command
+	}
+	detail := fmt.Sprintf("request #%d by %s (#%d): %s", id, req.UserName, req.UserID, what)
+	if status != StatusApproved {
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: status, World: req.World, Detail: detail})
+	} else if wd, ok := s.world(req.World); !ok { // canDecide checked the world
+		s.store.finish(id, StatusFailed, "that world no longer exists")
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: AuditFailed, World: req.World, Detail: detail, Result: "that world no longer exists"})
+	} else {
+		s.mu.Lock()
+		out, err := s.execute(wd, req.Command)
+		s.mu.Unlock()
+		if err != nil {
+			s.store.finish(id, StatusFailed, out+"\n"+err.Error())
 		} else {
-			s.mu.Lock()
-			out, err := s.execute(wd, req.Command)
-			s.mu.Unlock()
-			if err != nil {
-				s.store.finish(id, StatusFailed, out+"\n"+err.Error())
-			} else {
-				s.store.finish(id, StatusApproved, out)
-			}
+			s.store.finish(id, StatusApproved, out)
 		}
+		e := commandEvent(u, wd.Name, detail, out, err)
+		if err == nil {
+			e.Action = AuditApproved
+		}
+		s.store.audit(e)
 	}
 	http.Redirect(w, r, "/requests", http.StatusSeeOther)
 }
@@ -192,7 +212,7 @@ func (s *server) requestReset(w http.ResponseWriter, r *http.Request) {
 	})
 	if len(pending) == 0 {
 		req := s.store.addRequest(Request{Kind: KindPasswordReset, UserID: u.ID, UserName: u.Name})
-		log.Printf("%s: asked for a password reset, request #%d", u, req.ID)
+		s.store.audit(Event{UserID: u.ID, UserName: u.Name, Action: AuditRequested, Detail: fmt.Sprintf("request #%d: password reset", req.ID)})
 	}
 	http.Redirect(w, r, "/profile", http.StatusSeeOther)
 }

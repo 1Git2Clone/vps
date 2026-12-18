@@ -153,17 +153,23 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 		forgejoURL:   "https://git.example",
 	}
 	var err error
-	if s.store, err = openStore(filepath.Join(t.TempDir(), "state.json")); err != nil {
+	testDBName, testDSN = testDB(t)
+	if s.store, err = openStore(testDSN, ""); err != nil {
 		t.Fatal(err)
 	}
 	testStore = s.store
+	t.Cleanup(func() { s.store.db.Close() })
 	directory = nil // usernames only, unless a test sets a fake Forgejo
 	wakeEvery = time.Millisecond
 	return s.routes(), &scaled, trigger
 }
 
-// testStore is the last testServer's store, for tests that look inside.
-var testStore *store
+// testStore is the last testServer's store, for tests that look inside, and
+// testDBName and testDSN its database.
+var (
+	testStore           *store
+	testDBName, testDSN string
+)
 
 // as is a user as caddy would present them: a name and Forgejo groups.
 type as struct {

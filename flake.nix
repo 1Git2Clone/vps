@@ -843,6 +843,8 @@
               '')
               # The worlds' modpacks are packwiz packs; see packs/mrpack.nix.
               packwiz
+              # admin/'s tests start a throwaway Postgres (admin/db_test.go).
+              postgresql_18
               # The hook runner. `pre-commit install` once per clone, after which
               # .pre-commit-config.yaml is enforced on every commit; the same file
               # is what CI runs, so the two cannot drift.

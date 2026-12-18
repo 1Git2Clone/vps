@@ -2,8 +2,8 @@
 # admin — the box's admin page
 # ==============================================================================
 # One page, one section per thing it administers. The code is in admin/ at
-# the top of this repo: Go's standard library only, and vanilla JS, so there
-# is nothing to vendor and nothing to update but Go.
+# the top of this repo: Go's standard library plus one module, the pgx
+# Postgres driver, and vanilla JS.
 #
 # WHO GETS IN: members of the Forgejo organisation `infra.adminOrg`, on the
 # tailnet (caddy's `forgejoOrg`). WHAT THEY MAY DO is their highest team in
@@ -15,8 +15,20 @@
 # have to be in the org to get past caddy (the org's creator is).
 #
 # The page believes the X-Auth-Request-* headers only from caddy's address,
-# and caddy drops any a client sent. What it keeps, in /var/lib/admin: the
-# requests waiting on an approver, the invite counts, and who has used it.
+# and caddy drops any a client sent.
+#
+# WHAT IT KEEPS is in the host's Postgres (modules/postgres.nix), database
+# `admin`, tables in admin/schema.sql: the requests waiting on an approver,
+# the invite counts, who has used it, and the AUDIT LOG, every command,
+# request, decision and role change with who and the server's answer, kept
+# for good. The page connects as `admin_page`, with a password, over the
+# socket mounted read-only into the container (no TCP, no pgbouncer, no
+# firewall rule), and that role owns nothing: on the audit log it may only
+# INSERT and SELECT. A change with more rights than that (the superuser,
+# root) breaks the log's hash chain, which the page checks hourly and on
+# /audit; /healthz then answers 503, so kuma alerts. Each entry's hash is in
+# the service log as well, and the nightly pg_dump puts dated copies of the
+# whole chain in B2.
 #
 # THE MINECRAFT SECTION is scripts/rcon.sh on a web page: pick a world, type a
 # command. What it can do, and the reason for each piece:
@@ -86,14 +98,17 @@ let
       motd = env.MOTD;
     };
 
-  # vendorHash = null: there are no modules to vendor. `go test` runs as the
-  # build's check phase.
+  # vendorHash pins admin/go.sum's modules; change it when they change (the
+  # build prints the new one). `go test` runs as the build's check phase.
   adminPkg = pkgs.buildGoModule {
     pname = "admin";
     version = "0.1.0";
     src = ../../admin;
-    vendorHash = null;
+    vendorHash = "sha256-N0P3M3oBJce5vT9H06Nh3I/Yq48OeQynxjeEOt2ZrE8=";
     env.CGO_ENABLED = "0";
+    # The tests start a throwaway cluster (admin/db_test.go): the same major
+    # version as the box's.
+    nativeCheckInputs = [ config.services.postgresql.package ];
   };
 
   # tag = null names the image by its own hash, so a code change is a new
@@ -105,14 +120,20 @@ let
 
   triggerDir = "/run/admin";
   stateDir = "/var/lib/admin";
+  db = "admin";
+  role = "admin_page";
 in
 {
   # An env file, re-read at every container start; see
   # docs/src/architecture/secrets.md.
   sops.templates."admin.env" = {
-    content = lib.concatMapStrings (w: ''
-      RCON_PASSWORD_${w}=${config.sops.placeholder."${w}_rcon_password"}
-    '') worlds;
+    content =
+      lib.concatMapStrings (w: ''
+        RCON_PASSWORD_${w}=${config.sops.placeholder."${w}_rcon_password"}
+      '') worlds
+      + ''
+        PGPASSWORD=${config.sops.placeholder.admin_db_password}
+      '';
     restartUnits = [ "docker-admin.service" ];
   };
 
@@ -125,7 +146,11 @@ in
       LISTEN = ":8080";
       SCALER_URL = "http://${config.infra.mcGateway}:${toString config.infra.mcScalerPort}/scale";
       TRIGGER_FILE = "/trigger/reload-allowlist";
-      STATE_FILE = "/state/state.json";
+      PGHOST = "/run/postgresql";
+      PGDATABASE = db;
+      PGUSER = role;
+      # Before Postgres the page kept a JSON file; imported once, then renamed.
+      OLD_STATE_FILE = "/state/state.json";
       ORG = config.infra.adminOrg;
       ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
       TRUSTED_PROXY = config.infra.caddyIPv4;
@@ -147,6 +172,8 @@ in
     volumes = [
       "${triggerDir}:/trigger"
       "${stateDir}:/state"
+      # The socket only; pg_hba below makes it SCRAM for this role.
+      "/run/postgresql:/run/postgresql:ro"
     ];
 
     extraOptions = [
@@ -156,6 +183,21 @@ in
       "--cap-drop=ALL"
       "--security-opt=no-new-privileges:true"
     ];
+  };
+
+  # owner postgres: the setup unit below reads it, as serenity's does.
+  sops.secrets.admin_db_password = {
+    key = "admin/db_password";
+    owner = "postgres";
+    mode = "0400";
+  };
+
+  services.postgresql = {
+    ensureDatabases = [ db ];
+    ensureUsers = [ { name = role; } ];
+    authentication = ''
+      local ${db} ${role} scram-sha-256
+    '';
   };
 
   systemd = {
@@ -174,11 +216,41 @@ in
         Unit = "mc-router-reload-allowlist.service";
       };
     };
-    services.mc-router-reload-allowlist = {
-      description = "Restart mc-router to re-read the worlds' whitelists";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${config.systemd.package}/bin/systemctl restart docker-mc-router.service";
+
+    services = {
+      # The role's password and the schema, on every boot, as
+      # postgresql-serenity-setup does (modules/postgres.nix has why: ensureUsers
+      # sets no password, and SQL over stdin so :'pw' is quoted). schema.sql is
+      # idempotent and holds the GRANTs that make the audit log append-only.
+      postgresql-admin-setup = {
+        description = "Set the ${role} role password and the ${db} schema";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "postgresql.service" ];
+        requires = [ "postgresql.service" ];
+        path = [ config.services.postgresql.package ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = "postgres";
+          Group = "postgres";
+        };
+        script = ''
+          printf '%s\n' "ALTER ROLE ${role} WITH PASSWORD :'pw';" \
+            | psql -v ON_ERROR_STOP=1 -v pw="$(cat ${config.sops.secrets.admin_db_password.path})"
+          psql -v ON_ERROR_STOP=1 -d ${db} -f ${../../admin/schema.sql}
+        '';
+      };
+      docker-admin = {
+        after = [ "postgresql-admin-setup.service" ];
+        requires = [ "postgresql-admin-setup.service" ];
+      };
+
+      mc-router-reload-allowlist = {
+        description = "Restart mc-router to re-read the worlds' whitelists";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemctl restart docker-mc-router.service";
+        };
       };
     };
   };

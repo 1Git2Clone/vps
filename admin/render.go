@@ -36,6 +36,7 @@ var nav = []navItem{
 	}},
 	{Path: "/requests", Label: "Requests", Icon: "inbox", Need: RoleServer},
 	{Path: "/roles", Label: "Roles", Icon: "users", Need: RoleAdmin},
+	{Path: "/audit", Label: "Audit log", Icon: "shield", Need: RoleAdmin},
 }
 
 // navFor is the nav as u may see it.
