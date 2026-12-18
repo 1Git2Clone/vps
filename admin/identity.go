@@ -52,6 +52,8 @@ type User struct {
 	Name   string          // the username, for logs and as a fallback for display
 	Role   Role            // on every world, from the org-wide teams
 	Worlds map[string]Role // per world, from "<world>-<team>" teams
+	IP     string          // the tailnet IP the request came from, per caddy
+	Agent  string          // the browser's User-Agent
 }
 
 func (u User) String() string { return fmt.Sprintf("%s (#%d)", u.Name, u.ID) }
@@ -130,7 +132,7 @@ func (s *server) identify(h http.Handler) http.Handler {
 				groups = append(groups, strings.TrimSpace(g))
 			}
 		}
-		u := User{ID: id, Name: name}
+		u := User{ID: id, Name: name, IP: clientIP(r), Agent: r.UserAgent()}
 		u.Role, u.Worlds = roleFrom(groups, s.org, s.worldNames())
 		// The seeded admins (infra.forgejoLoginEverywhere): a wrong team
 		// membership cannot lock them out of the page that shows it.
@@ -142,7 +144,31 @@ func (s *server) identify(h http.Handler) http.Handler {
 	})
 }
 
-// need wraps a handler so only users with at least role reach it.
+// clientIP is who caddy says sent r: the last X-Forwarded-For entry, which
+// caddy sets from the connection (a client's own copy is not trusted, as
+// caddy has no trusted_proxies). Only caddy reaches the page (identify).
+func clientIP(r *http.Request) string {
+	xff := r.Header.Get("X-Forwarded-For")
+	if i := strings.LastIndex(xff, ","); i >= 0 {
+		xff = xff[i+1:]
+	}
+	if xff = strings.TrimSpace(xff); xff != "" {
+		return xff
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
+}
+
+// auditAs records e as done by u, from where u's request came.
+func (s *server) auditAs(u User, e Event) {
+	e.UserID, e.UserName = u.ID, u.Name
+	e.Where = s.tailnet.lookup(u.IP)
+	e.Agent = u.Agent
+	s.store.audit(e)
+}
+
+// need wraps a handler so only users with at least role reach it. A refusal
+// goes in the audit log: someone tried a page above their role.
 func (s *server) need(role Role, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := userFrom(r)
@@ -150,6 +176,8 @@ func (s *server) need(role Role, h http.HandlerFunc) http.HandlerFunc {
 			h(w, r)
 			return
 		}
+		s.auditAs(u, Event{Module: ModAccess, Action: AuditRefused, Target: r.Method + " " + r.URL.Path,
+			Result: "needs " + role.String() + ", has " + u.Top().String()})
 		w.WriteHeader(http.StatusForbidden)
 		s.renderPage(w, r, "forbidden", page{Title: "Not allowed", Data: role})
 	}

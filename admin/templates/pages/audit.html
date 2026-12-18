@@ -1,36 +1,72 @@
 {{define "content" -}}
 <div class="stack">
-  <p class="lede">Everything people did on this page, newest first. Entries are never changed or removed.
-    Role changes are when this page first saw a new role, not who granted it: Forgejo keeps no history of its teams.</p>
+  <p class="lede">Everything done on this page and to its roles, newest first: who, from which device and
+    address, what, on what, and how it went. Entries can only be added; the chain below shows if one was
+    changed or removed anyway.</p>
 
-  <section class="card" aria-labelledby="audit-title">
-    <h2 id="audit-title" class="card-title">Audit log</h2>
-    {{if eq .Data.Broken 0}}<p class="muted">{{template "status" "ran"}} All {{.Data.Checked}} entries check out: none was changed, removed or reordered.</p>
+  <section class="card" aria-labelledby="chain-title">
+    <h2 id="chain-title" class="card-title">Integrity</h2>
+    {{if eq .Data.Broken 0}}<p>{{template "status" "ran"}} All {{.Data.Checked}} entries check out: none was changed, removed or reordered.</p>
     {{else if lt .Data.Broken 0}}<p>{{template "status" "failed"}} The log could not be checked; see the service log.</p>
     {{else}}<p>{{template "status" "failed"}} <strong>Entry #{{.Data.Broken}} does not match the chain.</strong> It, or the one before it, was changed or removed outside this page. The service log has each entry's hash to compare.</p>{{end}}
-    {{if .Data.User}}<p class="muted">One person only. <a href="/audit">Show everyone</a></p>{{end}}
+  </section>
+
+  <section class="card" aria-labelledby="filter-title">
+    <h2 id="filter-title" class="card-title">Filter</h2>
+    <form class="audit-filter" method="get" action="/audit">
+      <div class="field"><label for="f-user">Who</label>
+        <select id="f-user" name="user"><option value="">Anyone</option>
+          {{- range $id, $name := .Data.Users}}<option value="{{$id}}"{{if eq $id $.Data.Filter.User}} selected{{end}}>{{$name}}{{if $id}} (#{{$id}}){{end}}</option>{{end}}
+        </select></div>
+      {{template "audit-choice" (auditChoice "f-module" "module" "Module" .Data.Modules .Data.Filter.Module)}}
+      {{template "audit-choice" (auditChoice "f-action" "action" "Action" .Data.Actions .Data.Filter.Action)}}
+      {{template "audit-choice" (auditChoice "f-target" "target" "Target" .Data.Targets .Data.Filter.Target)}}
+      {{template "audit-choice" (auditChoice "f-device" "device" "Device" .Data.Devices .Data.Filter.Device)}}
+      <div class="field"><label for="f-since">From (UTC)</label><input id="f-since" type="date" name="since" value="{{.Data.Filter.Since}}"></div>
+      <div class="field"><label for="f-until">To (UTC)</label><input id="f-until" type="date" name="until" value="{{.Data.Filter.Until}}"></div>
+      <div class="button-row"><button class="button button-primary" type="submit">Filter</button><a class="button" href="/audit">Clear</a></div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="audit-title">
+    <h2 id="audit-title" class="card-title">Entries</h2>
     {{with .Data.Events}}
     <div class="table-wrap">
-    <table class="table">
-      <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">World</th><th scope="col">Details</th></tr></thead>
+    <table class="table audit-table">
+      <colgroup><col class="audit-when"><col class="audit-who"><col class="audit-from"><col class="audit-what"><col class="audit-target"><col></colgroup>
+      <thead><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">From</th><th scope="col">What</th><th scope="col">Target</th><th scope="col">Details</th></tr></thead>
       <tbody>
         {{- range .}}
         <tr>
-          <td><time datetime="{{.At.UTC.Format "2006-01-02T15:04:05Z"}}" title="{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{ago .At}}</time></td>
-          <td><a href="/audit?user={{.UserID}}">{{template "who" (person .UserID .UserName)}}</a></td>
-          <td>{{template "status" .Action}}</td>
-          <td>{{with .World}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
-          <td>
-            <code>{{.Detail}}</code>
+          <td><time datetime="{{.At.UTC.Format "2006-01-02T15:04:05Z"}}">{{.At.UTC.Format "2006-01-02 15:04:05"}}</time><div class="muted">#{{.ID}} · {{ago .At}}</div></td>
+          <td>{{if .UserID}}<a href="/audit?user={{.UserID}}">{{template "who" (person .UserID .UserName)}}</a><div class="muted">#{{.UserID}}</div>{{else}}<span class="muted">{{.UserName}}</span>{{end}}</td>
+          <td>{{if .Device}}<a href="/audit?device={{.Device}}">{{.Device}}</a><div class="muted">{{.DeviceOwner}}</div>{{end}}
+            {{with .IP}}<div class="muted"><code>{{.}}</code></div>{{end}}
+            {{with .PublicAddr}}<div class="muted"><code>{{.}}</code></div>{{end}}
+            {{if and (not .IP) (not .Device)}}<span class="muted">–</span>{{end}}</td>
+          <td>{{with .Module}}<div class="muted">{{.}}</div>{{end}}{{template "status" .Action}}</td>
+          <td>{{with or .Target .World}}<a href="/audit?target={{.}}">{{.}}</a>{{else}}<span class="muted">–</span>{{end}}</td>
+          <td class="audit-details">
+            {{with .Detail}}<code>{{.}}</code>{{end}}
+            {{if or .Before .After}}<dl class="audit-change"><dt>Before</dt><dd>{{or .Before "–"}}</dd><dt>After</dt><dd>{{or .After "–"}}</dd></dl>{{end}}
             {{with .Result}}<details><summary class="muted">Answer</summary><pre class="audit-result">{{.}}</pre></details>{{end}}
+            {{with .Agent}}<details><summary class="muted">Browser</summary><pre class="audit-result">{{.}}</pre></details>{{end}}
           </td>
         </tr>
         {{- end}}
       </tbody>
     </table>
     </div>
-    {{else}}<p class="muted">Nothing yet.</p>{{end}}
-    {{with .Data.Older}}<p><a class="button" href="/audit?before={{.}}{{with $.Data.User}}&amp;user={{.}}{{end}}">Older</a></p>{{end}}
+    {{else}}<p class="muted">No entries{{if or .Data.Filter.User .Data.Filter.Module .Data.Filter.Action .Data.Filter.Target .Data.Filter.Device .Data.Filter.Since .Data.Filter.Until}} match these filters{{end}}.</p>{{end}}
+    {{with .Data.Older}}<p><a class="button" href="/audit{{.}}">Older</a></p>{{end}}
   </section>
 </div>
+{{- end}}
+
+{{/* One filter's select. Takes auditChoice. */}}
+{{define "audit-choice" -}}
+<div class="field"><label for="{{.ID}}">{{.Label}}</label>
+  <select id="{{.ID}}" name="{{.Name}}"><option value="">Any</option>
+    {{- range .Values}}<option{{if eq . $.Selected}} selected{{end}}>{{.}}</option>{{end}}
+  </select></div>
 {{- end}}

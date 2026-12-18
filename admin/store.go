@@ -23,6 +23,7 @@ import (
 const (
 	freeAddsPerDay  = 3
 	whitelistPerMin = 3
+	commandsPerMin  = 20 // per person, any role
 	seenWriteEvery  = 5 * time.Minute
 )
 
@@ -65,18 +66,45 @@ type Seen struct {
 	Last   time.Time       `json:"last"`
 }
 
-// Event is one line of the audit log: who did what, when, and how it went.
+// Event is one line of the audit log: who did what to what, from where,
+// when, and how it went.
 type Event struct {
 	ID       int64
+	Version  int // the entry's format; see chainHash
 	At       time.Time
-	UserID   int64
-	UserName string
+	UserID   int64  // 0: the page itself, e.g. noticing a change made in Forgejo
+	UserName string // their username then
+	Module   string // the part of the page: minecraft, requests, roles, access, audit
 	Action   string // one of the Audit* constants
-	World    string
-	Detail   string // the command, the request, or the role change
+	Target   string // what it acted on: a world, "request #3", a person
+	World    string // format 1 only; format 2 puts the world in Target
+	Detail   string // the command, the request, the team
 	Result   string // the server's answer, if any
-	Hash     string // see chainHash
+	Before   string // for a change: the value before
+	After    string // and after
+	Where
+	Hash string
 }
+
+// Where is where a request came from. The page is tailnet-only, so the
+// address is a tailnet IP; Tailscale says which device that is, whose, and
+// from which public address it is connected (tailnet.go).
+type Where struct {
+	IP          string // the tailnet IP
+	Device      string // its name in the tailnet
+	DeviceOwner string // its Tailscale account
+	PublicAddr  string // its public IP:port, or "relay <region>" if not direct
+	Agent       string // the browser's User-Agent
+}
+
+// Modules, the parts of the page an entry can be about.
+const (
+	ModMinecraft = "minecraft"
+	ModRequests  = "requests"
+	ModRoles     = "roles"
+	ModAccess    = "access"
+	ModAudit     = "audit"
+)
 
 // Audit actions.
 const (
@@ -87,7 +115,12 @@ const (
 	AuditApproved  = "approved"
 	AuditRejected  = "rejected"
 	AuditDone      = "done"
-	AuditRole      = "role"
+	AuditGranted   = "granted"    // a role, through the page
+	AuditRevoked   = "revoked"    // a role, through the page
+	AuditChanged   = "changed"    // a role, in Forgejo directly: who is unknown
+	AuditBaseline  = "baseline"   // the role teams when the page first looked
+	AuditNewDevice = "new device" // a person's first action from a device
+	AuditViewed    = "viewed"
 )
 
 // store is the page's Postgres database (schema.sql): requests, the invite
@@ -99,13 +132,15 @@ const (
 type store struct {
 	mu     sync.Mutex
 	db     *sql.DB
-	minute map[int64][]time.Time // whitelist actions per user ID, in memory only
+	minute map[string][]time.Time // per-minute limits' recent uses, by key; in memory only
 	now    func() time.Time
 
 	// chainKey keys the audit log's hashes. It comes from the page's env
 	// file, which only root can read, so the database's own superuser can
 	// edit rows but cannot make the chain agree again.
 	chainKey []byte
+	devices map[string]bool // "<user> <device>" pairs the audit log has, see knownDevice
+
 	// anchor is a file outside the database holding the newest entry's ID
 	// and hash, rewritten after every entry. Without it, deleting the newest
 	// entries would leave a chain that still checks out. "" in tests that
@@ -124,7 +159,7 @@ func openStore(dsn, oldState string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &store{db: db, now: time.Now, minute: map[int64][]time.Time{}}
+	s := &store{db: db, now: time.Now, minute: map[string][]time.Time{}}
 	if oldState != "" {
 		if err := s.importJSON(oldState); err != nil {
 			db.Close()
@@ -202,18 +237,18 @@ func logErr(err error, what string) {
 	}
 }
 
-// allowWhitelistAction counts one whitelist action against the per-minute
-// limit and reports whether it fits.
-func (s *store) allowWhitelistAction(user int64) bool {
+// allow counts one use of key ("command 12") against a limit of max a
+// minute and reports whether it fits.
+func (s *store) allow(key string, max int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	recent := slices.DeleteFunc(slices.Clone(s.minute[user]), func(t time.Time) bool { return !t.After(now.Add(-time.Minute)) })
-	if len(recent) >= whitelistPerMin {
-		s.minute[user] = recent
+	recent := slices.DeleteFunc(slices.Clone(s.minute[key]), func(t time.Time) bool { return !t.After(now.Add(-time.Minute)) })
+	if len(recent) >= max {
+		s.minute[key] = recent
 		return false
 	}
-	s.minute[user] = append(recent, now)
+	s.minute[key] = append(recent, now)
 	return true
 }
 
@@ -339,36 +374,16 @@ func scanSeen(row interface{ Scan(...any) error }) (int64, Seen, error) {
 }
 
 // seen notes that u used the page, at most once per seenWriteEvery each,
-// and puts a role that changed since their last visit in the audit log.
-// Forgejo keeps no history of team changes, so this is the record of them:
-// when the page first saw each role, not who granted it.
+// for the Roles page's "last seen". Role changes come into the audit log
+// from Forgejo itself (watchRoles).
 func (s *store) seen(u User) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, prev, err := scanSeen(s.db.QueryRow(`SELECT user_id, name, role, worlds, last FROM seen WHERE user_id = $1`, u.ID))
-	ok := err == nil
-	sameRoles := ok && prev.Role == u.Role && maps.Equal(prev.Worlds, u.Worlds)
-	if sameRoles && prev.Name == u.Name && s.now().Sub(prev.Last) < seenWriteEvery {
+	if err == nil && prev.Role == u.Role && maps.Equal(prev.Worlds, u.Worlds) && prev.Name == u.Name && s.now().Sub(prev.Last) < seenWriteEvery {
 		return
 	}
 	logErr(putSeen(s.db, u.ID, Seen{Name: u.Name, Role: u.Role, Worlds: u.Worlds, Last: s.stamp()}), "seen")
-	if !sameRoles {
-		detail := "first visit, now " + describeRoles(u.Role, u.Worlds)
-		if ok {
-			detail = "was " + describeRoles(prev.Role, prev.Worlds) + ", now " + describeRoles(u.Role, u.Worlds)
-		}
-		s.insertEvent(Event{UserID: u.ID, UserName: u.Name, Action: AuditRole, Detail: detail})
-	}
-}
-
-// describeRoles is a role and its per-world additions in words:
-// "Readonly; mc1: Server Management".
-func describeRoles(role Role, worlds map[string]Role) string {
-	out := role.String()
-	for _, w := range slices.Sorted(maps.Keys(worlds)) {
-		out += "; " + w + ": " + worlds[w].String()
-	}
-	return out
 }
 
 func (s *store) seenUsers() map[int64]Seen {
@@ -390,11 +405,36 @@ func (s *store) seenUsers() map[int64]Seen {
 }
 
 // audit appends e to the audit log, stamped now, and prints it for the
-// service log too.
+// service log too. A person's first entry from a device they have not used
+// before is preceded by a "new device" entry: the line to look for when an
+// account may be in the wrong hands.
 func (s *store) audit(e Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e.UserID != 0 && e.Device != "" && !s.knownDevice(e.UserID, e.Device) {
+		s.insertEvent(Event{UserID: e.UserID, UserName: e.UserName, Module: ModAccess, Action: AuditNewDevice,
+			Target: e.Device, Detail: "first action from this device", Where: e.Where})
+	}
 	s.insertEvent(e)
+}
+
+// knownDevice is whether the audit log has an entry by user from device,
+// remembered once true. The caller holds mu.
+func (s *store) knownDevice(user int64, device string) bool {
+	key := fmt.Sprintf("%d %s", user, device)
+	if s.devices[key] {
+		return true
+	}
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM audit WHERE user_id = $1 AND device = $2 LIMIT 1`, user, device).Scan(&one)
+	if err == nil {
+		if s.devices == nil {
+			s.devices = map[string]bool{}
+		}
+		s.devices[key] = true
+		return true
+	}
+	return false
 }
 
 // chainLock is the advisory lock that makes reading the chain's head and
@@ -403,7 +443,7 @@ const chainLock = 0x61756469 // "audi"
 
 // insertEvent is audit for a caller that holds mu.
 func (s *store) insertEvent(e Event) {
-	e.At = s.stamp()
+	e.At, e.Version = s.stamp(), 2
 	err := func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
@@ -439,9 +479,11 @@ func (s *store) insertEvent(e Event) {
 			}
 		}
 		e.Hash = s.chainHash(prev, e)
-		if err := tx.QueryRow(`INSERT INTO audit (at, user_id, user_name, action, world, detail, result, hash)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-			e.At, e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result, e.Hash).Scan(&e.ID); err != nil {
+		if err := tx.QueryRow(`INSERT INTO audit (`+eventColumns[len("id, "):]+`)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+			e.At, e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result, e.Hash,
+			e.Version, e.Module, e.Target, e.Before, e.After,
+			e.IP, e.Device, e.DeviceOwner, e.PublicAddr, e.Agent).Scan(&e.ID); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -452,21 +494,25 @@ func (s *store) insertEvent(e Event) {
 		}
 		return s.writeAnchor(e.ID, e.Hash)
 	}()
-	where := ""
-	if e.World != "" {
-		where = " on " + e.World
-	}
 	// The hash goes to the service log too: one more copy of the chain
 	// outside the database.
-	log.Printf("%s (#%d) %s%s: %s [%.12s]", e.UserName, e.UserID, e.Action, where, e.Detail, e.Hash)
+	log.Printf("audit: %s (#%d) from %s (%s, %s, %s) %s %s %s: %s [%.12s]",
+		e.UserName, e.UserID, e.IP, e.Device, e.DeviceOwner, e.PublicAddr, e.Module, e.Action, e.Target, e.Detail, e.Hash)
 	logErr(err, "audit")
 }
 
 // chainHash is HMAC-SHA256, keyed with chainKey, over the previous entry's
 // hash and every field of e but its ID, JSON-encoded so no two different
-// entries encode the same.
+// entries encode the same. Format 1 entries covered the fields they had;
+// format 2 adds its own, the version among them, so an entry cannot be
+// passed off as the other format.
 func (s *store) chainHash(prev string, e Event) string {
-	b, _ := json.Marshal([]any{prev, e.At.UnixMicro(), e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result})
+	fields := []any{prev, e.At.UnixMicro(), e.UserID, e.UserName, e.Action, e.World, e.Detail, e.Result}
+	if e.Version >= 2 {
+		fields = append(fields, e.Version, e.Module, e.Target, e.Before, e.After,
+			e.IP, e.Device, e.DeviceOwner, e.PublicAddr, e.Agent)
+	}
+	b, _ := json.Marshal(fields)
 	mac := hmac.New(sha256.New, s.chainKey)
 	mac.Write(b)
 	return hex.EncodeToString(mac.Sum(nil))
@@ -499,11 +545,14 @@ func (s *store) readAnchor() (id int64, hash string, err error) {
 	return id, hash, err
 }
 
-const eventColumns = `id, at, user_id, user_name, action, world, detail, result, hash`
+const eventColumns = `id, at, user_id, user_name, action, world, detail, result, hash,
+	version, module, target, before, after, ip, device, device_owner, public_addr, agent`
 
 func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.At, &e.UserID, &e.UserName, &e.Action, &e.World, &e.Detail, &e.Result, &e.Hash)
+	err := row.Scan(&e.ID, &e.At, &e.UserID, &e.UserName, &e.Action, &e.World, &e.Detail, &e.Result, &e.Hash,
+		&e.Version, &e.Module, &e.Target, &e.Before, &e.After,
+		&e.IP, &e.Device, &e.DeviceOwner, &e.PublicAddr, &e.Agent)
 	return e, err
 }
 
@@ -556,16 +605,36 @@ func (s *store) verifyChain() (checked int, broken int64) {
 	return checked, 0
 }
 
-// events is up to limit audit entries, newest first, older than before
-// (0: from the newest) and by user (0: anyone).
-func (s *store) events(before, user int64, limit int) []Event {
+// EventFilter narrows the audit log. Empty fields match anything.
+type EventFilter struct {
+	Before       int64 // entries older than this ID; 0: from the newest
+	User         int64
+	Module       string
+	Action       string
+	Target       string // a format 1 entry's world counts as its target
+	Device       string
+	Since, Until time.Time
+}
+
+// events is up to limit audit entries matching f, newest first.
+func (s *store) events(f EventFilter, limit int) []Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := f.Before
 	if before <= 0 {
 		before = 1 << 62
 	}
+	since, until := f.Since, f.Until
+	if until.IsZero() {
+		until = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
 	rows, err := s.db.Query(`SELECT `+eventColumns+` FROM audit
-		WHERE id < $1 AND ($2 = 0 OR user_id = $2) ORDER BY id DESC LIMIT $3`, before, user, limit)
+		WHERE id < $1 AND ($2 = 0 OR user_id = $2)
+		AND ($3 = '' OR module = $3) AND ($4 = '' OR action = $4)
+		AND ($5 = '' OR target = $5 OR world = $5) AND ($6 = '' OR device = $6)
+		AND at >= $7 AND at < $8
+		ORDER BY id DESC LIMIT $9`,
+		before, f.User, f.Module, f.Action, f.Target, f.Device, since, until, limit)
 	if err != nil {
 		logErr(err, "read audit")
 		return nil
@@ -580,4 +649,99 @@ func (s *store) events(before, user int64, limit int) []Event {
 		}
 	}
 	return out
+}
+
+// eventValues is every value column has in the audit log, sorted, for the
+// filters' choices. column is one of a fixed few, never user input.
+func (s *store) eventValues(column string) []string {
+	switch column {
+	case "module", "action", "device":
+	case "target":
+		column = "COALESCE(NULLIF(target, ''), world)"
+	default:
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT DISTINCT ` + column + ` AS v FROM audit WHERE ` + column + ` <> '' ORDER BY v`)
+	if err != nil {
+		logErr(err, "audit values")
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if rows.Scan(&v) == nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// eventUsers is everyone with an entry, by ID, with their latest username.
+func (s *store) eventUsers() map[int64]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[int64]string{}
+	rows, err := s.db.Query(`SELECT DISTINCT ON (user_id) user_id, user_name FROM audit ORDER BY user_id, id DESC`)
+	if err != nil {
+		logErr(err, "audit users")
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if rows.Scan(&id, &name) == nil {
+			out[id] = name
+		}
+	}
+	return out
+}
+
+// memberships is the role teams' members as last seen: team -> user ID ->
+// username.
+func (s *store) memberships() (map[string]map[int64]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT team, user_id, user_name FROM memberships`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[int64]string{}
+	for rows.Next() {
+		var team, name string
+		var id int64
+		if err := rows.Scan(&team, &id, &name); err != nil {
+			return nil, err
+		}
+		if out[team] == nil {
+			out[team] = map[int64]string{}
+		}
+		out[team][id] = name
+	}
+	return out, rows.Err()
+}
+
+// setMembership records user id (name) as in team, or not.
+func (s *store) setMembership(team string, id int64, name string, in bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var err error
+	if in {
+		_, err = s.db.Exec(`INSERT INTO memberships VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, team, id, name)
+	} else {
+		_, err = s.db.Exec(`DELETE FROM memberships WHERE team = $1 AND user_id = $2`, team, id)
+	}
+	return err
+}
+
+// hasEvent is whether the audit log has any entry with module and action.
+func (s *store) hasEvent(module, action string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var one int
+	return s.db.QueryRow(`SELECT 1 FROM audit WHERE module = $1 AND action = $2 LIMIT 1`, module, action).Scan(&one) == nil
 }

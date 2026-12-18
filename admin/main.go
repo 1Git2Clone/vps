@@ -22,6 +22,9 @@
 //	PGHOST, PGDATABASE, PGUSER, PGPASSWORD
 //	                          the Postgres database (schema.sql): requests,
 //	                          limits, the audit log
+//	FORGEJO_TOKEN             an org owner's token, write:organization: the
+//	                          Roles page changes team memberships with it
+//	TAILNET_FILE              the host's snapshot of the tailnet's devices
 //	AUDIT_KEY                 hex, 32 bytes or more: keys the audit log's hash chain
 //	AUDIT_ANCHOR              a file outside the database holding the newest entry
 //	OLD_STATE_FILE            the JSON file the page kept before Postgres,
@@ -64,6 +67,11 @@ type server struct {
 	// a command and a sleep countdown never interleave. Fine for a handful
 	// of admins; per-world locks if not.
 	mu sync.Mutex
+	tailnet *tailnet // which device a tailnet IP is (tailnet.go)
+	forgejo *forgejo // the org's teams, for the Roles page (roles.go)
+	// rolesMu keeps one role change or Forgejo comparison at a time.
+	rolesMu sync.Mutex
+
 	// sleeps holds the worlds the page woke, each with the countdown to
 	// putting it back to sleep (minecraft.go, sleepLater). Under mu.
 	sleeps map[string]*time.Timer
@@ -109,6 +117,11 @@ func main() {
 	if s.store.anchor = os.Getenv("AUDIT_ANCHOR"); s.store.anchor == "" {
 		log.Fatal("need AUDIT_ANCHOR")
 	}
+	if os.Getenv("FORGEJO_TOKEN") == "" || os.Getenv("FORGEJO_API") == "" {
+		log.Fatal("need FORGEJO_API and FORGEJO_TOKEN")
+	}
+	s.forgejo = newForgejo(os.Getenv("FORGEJO_API"), os.Getenv("FORGEJO_TOKEN"), s.org)
+	s.tailnet = &tailnet{path: os.Getenv("TAILNET_FILE")}
 	if err := json.Unmarshal([]byte(os.Getenv("WORLDS")), &s.worlds); err != nil {
 		log.Fatalf("WORLDS: %v", err)
 	}
@@ -126,6 +139,7 @@ func main() {
 		addr = ":8080"
 	}
 	go s.watchChain(time.Hour)
+	go s.watchRoles(time.Minute)
 
 	// A graceful stop: on SIGTERM (docker stop, a deploy, a reboot) take no
 	// new requests, let those in flight finish, close the database, exit 0.
@@ -165,6 +179,7 @@ func (s *server) routes() http.Handler {
 	app.HandleFunc("GET /requests", s.need(RoleServer, s.requestsPage))
 	app.HandleFunc("POST /requests/{id}/{verb}", s.need(RoleServer, s.decide))
 	app.HandleFunc("GET /roles", s.need(RoleAdmin, s.rolesPage))
+	app.HandleFunc("POST /roles/{verb}", s.need(RoleAdmin, s.changeRole))
 	app.HandleFunc("GET /audit", s.need(RoleAdmin, s.auditPage))
 	// A user with no role yet still gets their profile, to see why.
 	app.HandleFunc("GET /profile", s.profilePage)

@@ -49,7 +49,35 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS audit_by_user ON audit (user_id, id);
 
-REVOKE ALL ON requests, adds, seen, audit FROM PUBLIC;
+-- Format 2 of an entry (version = 2): what part of the page it was about
+-- (module), what it acted on (target: a world, a request, a person), the
+-- value before and after for a change, and where the person was: the
+-- tailnet IP the request came from, that device's name and Tailscale owner,
+-- its public address (or the relay it came through), and the browser.
+-- Format 1 entries, from before, leave these empty; the hash chain knows
+-- which fields each format covers.
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS version      integer NOT NULL DEFAULT 1;
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS module       text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS target       text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS before       text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS after        text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS ip           text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS device       text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS device_owner text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS public_addr  text    NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS agent        text    NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS audit_by_device ON audit (user_id, device);
+
+-- The role teams' members as the page last saw them in Forgejo, so a change
+-- made there (not through the page) shows up as a difference.
+CREATE TABLE IF NOT EXISTS memberships (
+	team      text   NOT NULL,
+	user_id   bigint NOT NULL,
+	user_name text   NOT NULL,
+	PRIMARY KEY (team, user_id)
+);
+
+REVOKE ALL ON requests, adds, seen, audit, memberships FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON requests TO admin_page;
 -- UPDATE on the sequence only for setval after importing the old state file.
 GRANT USAGE, UPDATE ON SEQUENCE requests_id_seq TO admin_page;
@@ -58,3 +86,5 @@ GRANT SELECT, INSERT, UPDATE ON seen TO admin_page;
 -- Append-only, by privilege: no UPDATE, DELETE or TRUNCATE.
 GRANT SELECT, INSERT ON audit TO admin_page;
 GRANT USAGE ON SEQUENCE audit_id_seq TO admin_page;
+-- A copy of Forgejo's state, not history: the history is the audit log.
+GRANT SELECT, INSERT, DELETE ON memberships TO admin_page;

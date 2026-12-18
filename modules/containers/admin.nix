@@ -34,6 +34,15 @@
 # copies elsewhere: each entry's hash in the service log, and the nightly
 # pg_dump's dated copies of the whole chain in B2.
 #
+# EACH ENTRY SAYS who (Forgejo user), from where (tailnet IP, the device and
+# its Tailscale owner, its public address: admin-tailnet-snapshot below),
+# what (module, action), on what (target), before and after for a change,
+# and how it went. A person's first action from a device is its own "new
+# device" entry. ROLES are granted and revoked on the page's Roles page,
+# through Forgejo's API with admin/forgejo_token, so the log says who
+# changed whose; a change made in Forgejo directly is noticed within a
+# minute and logged as such, by an unknown hand.
+#
 # THE MINECRAFT SECTION is scripts/rcon.sh on a web page: pick a world, type a
 # command. What it can do, and the reason for each piece:
 #
@@ -139,6 +148,11 @@ in
     admin_audit_key = {
       key = "admin/audit_key";
     };
+    # An owner of infra.adminOrg, scope write:organization: the Roles page
+    # adds and removes team members with it (admin/roles.go).
+    admin_forgejo_token = {
+      key = "admin/forgejo_token";
+    };
   };
 
   # An env file, re-read at every container start; see
@@ -151,6 +165,7 @@ in
       + ''
         PGPASSWORD=${config.sops.placeholder.admin_db_password}
         AUDIT_KEY=${config.sops.placeholder.admin_audit_key}
+        FORGEJO_TOKEN=${config.sops.placeholder.admin_forgejo_token}
       '';
     restartUnits = [ "docker-admin.service" ];
   };
@@ -170,6 +185,8 @@ in
       # Before Postgres the page kept a JSON file; imported once, then renamed.
       OLD_STATE_FILE = "/state/state.json";
       AUDIT_ANCHOR = "/state/audit-anchor";
+      # Written by admin-tailnet-snapshot below.
+      TAILNET_FILE = "/trigger/tailnet.json";
       ORG = config.infra.adminOrg;
       ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
       TRUSTED_PROXY = config.infra.caddyIPv4;
@@ -229,7 +246,45 @@ in
       };
     };
 
+    # WHERE A REQUEST CAME FROM, for the audit log. The page sees a tailnet
+    # IP; this says which device that is, its Tailscale owner, and its public
+    # address (or relay). As a file the page reads, every 30s, rather than
+    # Tailscale's socket in the container: the socket could reconfigure the
+    # box's networking, and the page needs four fields. Root writes it 0644
+    # into the page's 0700 directory, so only the page reads it.
+    timers.admin-tailnet-snapshot = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "10s";
+        OnUnitActiveSec = "30s";
+        AccuracySec = "1s";
+      };
+    };
+
     services = {
+      admin-tailnet-snapshot = {
+        description = "Write the tailnet's devices for the admin page's audit log";
+        after = [ "tailscaled.service" ];
+        path = [
+          config.services.tailscale.package
+          pkgs.jq
+        ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          tailscale status --json | jq '. as $s
+            | [$s.Self, ($s.Peer // {} | .[])]
+            | map({
+                ips: .TailscaleIPs,
+                name: (.DNSName | split(".")[0]),
+                owner: ($s.User[(.UserID | tostring)].LoginName // ""),
+                addr: .CurAddr,
+                relay: .Relay
+              })' > ${triggerDir}/tailnet.json.tmp
+          chmod 0644 ${triggerDir}/tailnet.json.tmp
+          mv ${triggerDir}/tailnet.json.tmp ${triggerDir}/tailnet.json
+        '';
+      };
+
       # The role's password and the schema, on every boot, as
       # postgresql-serenity-setup does (modules/postgres.nix has why: ensureUsers
       # sets no password, and SQL over stdin so :'pw' is quoted). schema.sql is

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -163,6 +164,20 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	s.store.chainKey = []byte("test key, 32 bytes or more, ok..")
 	s.store.anchor = filepath.Join(t.TempDir(), "audit-anchor")
 	testStore = s.store
+	var forgejoURL string
+	testTeams, forgejoURL = newFakeTeams(t)
+	s.forgejo = newForgejo(forgejoURL, "tok", s.org)
+	// Each test user's tailnet IP (see as.do) is a device of theirs.
+	var devices []tailnetDevice
+	for _, u := range []as{admin, manager, inviter, reader, nobody, seeded} {
+		devices = append(devices, tailnetDevice{IPs: []string{u.ip()}, Name: u.name + "-laptop", Owner: u.name + "@github", Addr: "203.0.113.7:41641"})
+	}
+	snapshot, _ := json.Marshal(devices)
+	s.tailnet = &tailnet{path: filepath.Join(t.TempDir(), "tailnet.json")}
+	if err := os.WriteFile(s.tailnet.path, snapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testSrv = s
 	t.Cleanup(func() { s.store.db.Close() })
 	directory = nil // usernames only, unless a test sets a fake Forgejo
 	wakeEvery = time.Millisecond
@@ -170,11 +185,14 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	return s.routes(), &scaled, trigger
 }
 
-// testStore is the last testServer's store, for tests that look inside, and
-// testDBName and testDSN its database.
+// testStore is the last testServer's store, for tests that look inside,
+// testDBName and testDSN its database, testSrv the server itself and
+// testTeams its fake Forgejo teams.
 var (
 	testStore           *store
 	testDBName, testDSN string
+	testSrv             *server
+	testTeams           *fakeTeams
 )
 
 // as is a user as caddy would present them: a name and Forgejo groups.
@@ -192,6 +210,9 @@ var (
 	seeded  = as{99, "root", "admin"} // in ADMINS, in no team
 )
 
+// ip is u's tailnet IP, as caddy would report it.
+func (u as) ip() string { return fmt.Sprintf("100.100.0.%d", u.id) }
+
 func (u as) do(h http.Handler, method, path string, form url.Values, header ...string) *httptest.ResponseRecorder {
 	var body *strings.Reader
 	if form != nil {
@@ -204,6 +225,7 @@ func (u as) do(h http.Handler, method, path string, form url.Values, header ...s
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	if u.name != "" {
+		req.Header.Set("X-Forwarded-For", u.ip())
 		req.Header.Set("X-Auth-Request-User", strconv.FormatInt(u.id, 10))
 		req.Header.Set("X-Auth-Request-Preferred-Username", u.name)
 		req.Header.Set("X-Auth-Request-Groups", u.groups)

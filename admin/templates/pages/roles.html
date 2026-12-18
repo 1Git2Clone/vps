@@ -2,7 +2,41 @@
 <div class="stack">
   <p class="lede">Roles are teams in the Forgejo organisation <code>{{.Data.Org}}</code>. A team gives its role on every
     world; <code>&lt;world&gt;-&lt;team&gt;</code> (say <code>mc3-server-mgmt</code>) gives it on that world only.
-    Add or remove people there; a change reaches this page within 5 minutes.</p>
+    Grant and revoke them below, so the audit log says who changed whose role; a change made in Forgejo
+    directly is logged too, within a minute, as made there. Either way it reaches the person within 5 minutes.</p>
+
+  <section class="card" aria-labelledby="members-title">
+    <h2 id="members-title" class="card-title">Who has which role</h2>
+    {{with .Data.Members}}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">User</th><th scope="col">Teams</th></tr></thead>
+      <tbody>
+        {{- range .}}{{$m := .}}
+        <tr>
+          <td>{{template "who" (person .ID .Name)}} <span class="muted">#{{.ID}}</span></td>
+          <td><div class="button-row">
+            {{- range .Teams}}
+            <form method="post" action="/roles/revoke">
+              <input type="hidden" name="team" value="{{.}}"><input type="hidden" name="id" value="{{$m.ID}}">
+              <button class="button" type="submit" aria-label="Revoke {{.}} from {{$m.Name}}"><code>{{.}}</code> ✕</button>
+            </form>
+            {{- end}}
+          </div></td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}<p class="muted">Nobody yet, or the page has not read Forgejo yet (it does every minute).</p>{{end}}
+
+    <form class="audit-filter" method="post" action="/roles/grant">
+      <div class="field"><label for="g-user">Forgejo username</label><input id="g-user" name="user" required autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="g-team">Team</label>
+        <select id="g-team" name="team">{{range .Data.Teams}}<option>{{.}}</option>{{end}}</select></div>
+      <div class="button-row"><button class="button button-primary" type="submit">Grant</button></div>
+    </form>
+  </section>
 
   <section class="card" aria-labelledby="roles-title">
     <h2 id="roles-title" class="card-title">Roles</h2>
