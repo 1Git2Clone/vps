@@ -60,10 +60,13 @@ type server struct {
 	forgejoURL   string
 	signOutURL   string
 
-	// shortcut: one RCON command at a time across every world, so one
-	// request's "back to sleep" cannot stop a world another just woke. Fine
-	// for a handful of admins; per-world locks with a wake count if not.
+	// shortcut: one RCON command at a time across every world, so a wake,
+	// a command and a sleep countdown never interleave. Fine for a handful
+	// of admins; per-world locks if not.
 	mu sync.Mutex
+	// sleeps holds the worlds the page woke, each with the countdown to
+	// putting it back to sleep (minecraft.go, sleepLater). Under mu.
+	sleeps map[string]*time.Timer
 
 	// chainBroken is whether the audit log's hash chain failed its last check
 	// (watchChain); /healthz reports it, so kuma alerts on a broken one.
@@ -146,6 +149,7 @@ func main() {
 		log.Fatal(err)
 	}
 	<-stopped
+	s.sleepAll()
 	s.store.db.Close()
 	log.Print("stopped")
 }

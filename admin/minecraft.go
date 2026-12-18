@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -43,6 +44,10 @@ var (
 	wakeTries = 90
 	wakeEvery = 2 * time.Second
 )
+
+// sleepAfter is how long a world the page woke stays up after the last
+// command run on it, so a run of commands wakes it once, not each time.
+var sleepAfter = 10 * time.Minute
 
 var listReply = regexp.MustCompile(`There are (\d+) of a max of (\d+) players online:\s*(.*)`)
 
@@ -163,8 +168,9 @@ func (s *server) minecraftRCON(w http.ResponseWriter, r *http.Request) {
 	s.runAsUser(w, userFrom(r), wd, command)
 }
 
-// execute is rcon.sh's main: wake if asleep, run, reload the allowlist after a
-// whitelist change, and put the world back to sleep if this woke it.
+// execute is rcon.sh's main: wake if asleep, run, and reload the allowlist
+// after a whitelist change. The caller holds s.mu. A world the page woke goes
+// back to sleep sleepAfter after its last command (sleepLater).
 func (s *server) execute(wd World, command string) (string, error) {
 	var notes []string
 	woke := false
@@ -185,14 +191,56 @@ func (s *server) execute(wd World, command string) (string, error) {
 		}
 	}
 
-	if woke {
-		if err := s.scale(wd, "down"); err != nil {
-			notes = append(notes, "could not put "+wd.Name+" back to sleep: "+err.Error())
-		} else {
-			notes = append(notes, wd.Name+" is going back to sleep")
-		}
+	if woke || s.sleeps[wd.Name] != nil {
+		s.sleepLater(wd)
+		notes = append(notes, fmt.Sprintf("%s stays up for %s after the last command, then goes back to sleep if nobody is on", wd.Name, sleepAfter))
 	}
 	return strings.Join(notes, "\n"), runErr
+}
+
+// sleepLater (re)starts the countdown to putting wd back to sleep. The
+// caller holds s.mu.
+func (s *server) sleepLater(wd World) {
+	if t := s.sleeps[wd.Name]; t != nil {
+		t.Stop()
+	}
+	if s.sleeps == nil {
+		s.sleeps = map[string]*time.Timer{}
+	}
+	s.sleeps[wd.Name] = time.AfterFunc(sleepAfter, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.sleepNow(wd)
+	})
+}
+
+// sleepNow puts wd back to sleep, unless someone is on: then mc-router,
+// which saw them join, puts it to sleep once they leave. The caller holds
+// s.mu.
+func (s *server) sleepNow(wd World) {
+	delete(s.sleeps, wd.Name)
+	if st := s.status(wd); st.Up && (st.Online > 0 || st.MaxPlayers == 0) {
+		log.Printf("%s: someone is on, leaving it up for mc-router to put to sleep", wd.Name)
+		return
+	}
+	if err := s.scale(wd, "down"); err != nil {
+		log.Printf("could not put %s back to sleep: %v", wd.Name, err)
+		return
+	}
+	log.Printf("%s: back to sleep, %s after the page's last command", wd.Name, sleepAfter)
+}
+
+// sleepAll puts every world the page woke back to sleep now, for a stop:
+// their countdowns would die with the process and leave them up.
+func (s *server) sleepAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name, t := range s.sleeps {
+		t.Stop()
+		if wd, ok := s.world(name); ok {
+			s.sleepNow(wd)
+		}
+	}
 }
 
 func (s *server) addr(wd World) string { return net.JoinHostPort(wd.Container, s.rconPort) }

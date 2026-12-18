@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -131,7 +132,9 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	var scaled []string
 	scaler := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		scaledMu.Lock()
 		scaled = append(scaled, string(b))
+		scaledMu.Unlock()
 		up.Store(strings.Contains(string(b), `"action":"up"`))
 	}))
 	t.Cleanup(scaler.Close)
@@ -163,6 +166,7 @@ func testServer(t *testing.T, up *atomic.Bool, reply func(string) string) (http.
 	t.Cleanup(func() { s.store.db.Close() })
 	directory = nil // usernames only, unless a test sets a fake Forgejo
 	wakeEvery = time.Millisecond
+	sleepAfter = 50 * time.Millisecond
 	return s.routes(), &scaled, trigger
 }
 
@@ -228,17 +232,39 @@ func echo(c string) string {
 	return "ran " + c
 }
 
+// scaledMu guards the fake scaler's record, which its handler and the
+// sleep countdowns write from their own goroutines.
+var scaledMu sync.Mutex
+
+func scalerCalls(scaled *[]string) string {
+	scaledMu.Lock()
+	defer scaledMu.Unlock()
+	return strings.Join(*scaled, " ")
+}
+
 func TestSleepingWorldIsWokenAndPutBack(t *testing.T) {
 	var up atomic.Bool
 	h, scaled, _ := testServer(t, &up, echo)
+	upCall := `{"action":"up","backend":"127.0.0.1:25565"}`
+	downCall := `{"action":"down","backend":"127.0.0.1:25565"}`
 
-	rec := post(h, "mc1", "/say hi")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ran say hi") {
-		t.Fatalf("got %d %q", rec.Code, rec.Body)
+	// Two commands in a row wake it once, and it stays up between them.
+	for _, c := range []string{"/say hi", "/say again"} {
+		rec := post(h, "mc1", c)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ran "+strings.TrimPrefix(c, "/")) {
+			t.Fatalf("%s: got %d %q", c, rec.Code, rec.Body)
+		}
 	}
-	want := []string{`{"action":"up","backend":"` + "127.0.0.1:25565" + `"}`, `{"action":"down","backend":"127.0.0.1:25565"}`}
-	if strings.Join(*scaled, " ") != strings.Join(want, " ") {
-		t.Fatalf("scaler got %v, want %v", *scaled, want)
+	if got := scalerCalls(scaled); got != upCall {
+		t.Fatalf("after two commands the scaler got %q, want one wake", got)
+	}
+	// sleepAfter on from the last command, it goes back to sleep.
+	deadline := time.Now().Add(2 * time.Second)
+	for scalerCalls(scaled) != upCall+" "+downCall {
+		if time.Now().After(deadline) {
+			t.Fatalf("scaler got %q, want a wake then a sleep", scalerCalls(scaled))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
