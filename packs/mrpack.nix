@@ -279,7 +279,10 @@ let
       (
         ''
           python3 -I ${../tests/mrpack-deps.py} "$jarsPath" \
-            ${pack.versions.minecraft} ${pack.versions.fabric}
+            ${pack.versions.minecraft} ${pack.versions.fabric} ${
+              lib.optionalString (builtins.pathExists (dir + "/config/fabric_loader_dependencies.json"))
+                "${dir + "/config/fabric_loader_dependencies.json"}"
+            }
         ''
         # options.txt turns resource packs on by file name, and Minecraft
         # silently drops a name it cannot find. See tests/mrpack-options.py.
