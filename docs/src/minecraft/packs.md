@@ -69,7 +69,7 @@ version. Pinning a particular version is the version-page URL,
 
 ## Staying current
 
-Renovate cannot see Modrinth, so `.forgejo/workflows/mods.yml` runs
+Renovate cannot see Modrinth, so `.github/workflows/mods.yml` runs
 `packs/outdated.sh` every day at 06:00 UTC. It runs `packwiz update --all` on a
 copy of each pack and fails if any mod has a newer build for that pack's
 Minecraft version, listing each one with its side:

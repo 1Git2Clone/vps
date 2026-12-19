@@ -1,0 +1,88 @@
+# ==============================================================================
+# Pages — build the handbook and the modpacks, for the VPS to fetch
+# ==============================================================================
+# This job does NOT publish anything. It uploads an artifact named `pages`, and
+# modules/pages-pull.nix on the VPS fetches the newest one built on main and
+# unpacks it into the pages volume. The VPS pulls; nothing here reaches into it.
+# See docs/src/operations/pages.md.
+#
+# The artifact's layout IS the URL below https://pages.hu-tao.dev/hutao/vps/,
+# which is why the book is staged under `_site/docs/` rather than at the root.
+# The handbook's published URL is https://docs.hu-tao.dev/, and that pages path
+# redirects to it (docs/book.toml).
+#
+# No pull_request trigger and no paths filter: the build is short, and a
+# filter that misses a file is a site that silently stops matching the repo.
+# A dispatch on a branch builds and uploads, but pages-pull only takes
+# artifacts from main, so that is a safe rehearsal of the whole job.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: Build the handbook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # mermaid.min.js and mermaid-init.js are gitignored and book.toml needs
+      # them, so the install is not optional.
+      - name: Build
+        run: |
+          nix develop .#ci -c mdbook-mermaid install docs
+          nix develop .#ci -c mdbook build docs
+          # Per-page descriptions and link previews; see docs/describe.py.
+          nix develop .#ci -c python3 -I docs/describe.py docs/book https://docs.hu-tao.dev
+
+      # The staging path is the contract with modules/pages-pull.nix: this
+      # directory name is the `/docs/` in the published URL.
+      - name: Stage
+        run: |
+          rm -rf _site
+          mkdir -p _site/docs
+          cp -r docs/book/. _site/docs/
+
+      # The worlds' modpacks, for players: the same builds the containers
+      # install (packs/mrpack.nix), each beside its -with-options build:
+      #   https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-<minecraft>.mrpack
+      # The file name is the build's own minus the store hash, so it cannot
+      # disagree with packs/default.nix.
+      #
+      # The build is its own assignment, not the loop's word list: set -e does
+      # not see a substitution that fails there. The for-substitution hook in
+      # .pre-commit-config.yaml keeps it that way.
+      - name: Stage the modpacks
+        run: |
+          for pack in mc1 mc2 mc3 mc4 mc5; do
+            mkdir -p "_site/$pack"
+            outs=$(nix build --print-out-paths --no-link ".#$pack-mrpack" ".#$pack-mrpack-with-options")
+            for out in $outs; do
+              cp "$out" "_site/$pack/$(basename "$out" | cut -d- -f2-)"
+            done
+          done
+
+      # The name `pages` is the contract with modules/pages-pull.nix.
+      - name: Publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages
+          path: _site/
+          # An empty upload would otherwise be a green run that quietly leaves
+          # the last good site in place forever.
+          if-no-files-found: error

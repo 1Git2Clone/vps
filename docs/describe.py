@@ -14,7 +14,7 @@ runs after `mdbook build` and rewrites each page's head:
   * og:title / og:description / og:url / og:site_name and their twitter:
     equivalents are added, which is what link previews actually read.
 
-Run by .forgejo/workflows/pages.yml, between the build and the upload.
+Run by .github/workflows/pages.yml, between the build and the upload.
 """
 import html
 import pathlib

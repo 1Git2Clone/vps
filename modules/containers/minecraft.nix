@@ -27,7 +27,7 @@
 # container for itzg to install (TYPE=MODRINTH). itzg skips every file the pack
 # marks client-only and re-syncs the mods to the pack on every start, so a pack
 # change lands on the next wake. The SAME file is the players' download
-# (.forgejo/workflows/pages.yml): a mod both sides need cannot be at one
+# (.github/workflows/pages.yml): a mod both sides need cannot be at one
 # version here and another in the players' pack. See packs/mrpack.nix.
 #
 # Worlds 1 and 2 were converted from MODRINTH_PROJECTS slug lists on

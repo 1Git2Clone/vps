@@ -438,9 +438,8 @@
                 # HAND-RUN ONLY, NOT IN CI: `nix build
                 # .#checks.x86_64-linux.runner-firewall -L`, and it needs a host
                 # with /dev/kvm. It is not in the build step of
-                # .forgejo/workflows/ci.yml or .github/workflows/ci.yml — that
-                # runner is a shared-vCPU Hetzner box with no nested
-                # virtualisation, so a two-node NixOS VM test there falls back to
+                # .github/workflows/ci.yml — GitHub's hosted runners have no
+                # nested virtualisation, so a two-node NixOS VM test there falls back to
                 # qemu's TCG software emulation. Measured locally 2026-09-19:
                 # booting these same two nodes to multi-user (nothing else) took
                 # 20s under KVM and 1m40s under a forced-TCG run — 5x just to
@@ -485,7 +484,7 @@
                 # that check exists for (the VPS rules sinking below a broad
                 # accept) by grepping the EVALUATED ruleset for line order, needs
                 # no KVM, and builds in seconds. Wired into
-                # .forgejo/workflows/ci.yml's build step, so a reordering is
+                # .github/workflows/ci.yml's build step, so a reordering is
                 # caught on every push rather than only when someone remembers
                 # to hand-run the VM test.
                 #
@@ -883,13 +882,6 @@
               jdk25_headless
               mdbook
               mdbook-mermaid
-              # NOT for building anything here — nothing in this repo is a node
-              # project. It is for .forgejo/workflows/pages.yml, which runs on
-              # the `nix` label (nixos/nix, no node) and needs one to execute
-              # forgejo/upload-artifact, a JavaScript action. Taking it from
-              # this shell is how skavex does it: pinned by flake.lock, rather
-              # than a second toolchain installed into the job container.
-              nodejs
             ];
           };
 
@@ -944,7 +936,7 @@
       // nixpkgs.lib.mapAttrs' (k: v: nixpkgs.lib.nameValuePair "${k}-server-mods" v.serverMods) mrpacks
       # The same packs with packs/options laid over them, for players who want
       # those settings to start from:  nix build .#mc1-mrpack-with-options
-      # Built by .forgejo/workflows/option-packs.yml, published by pages.yml.
+      # Built by .github/workflows/option-packs.yml, published by pages.yml.
       // nixpkgs.lib.mapAttrs' (
         k: v: nixpkgs.lib.nameValuePair "${k}-mrpack-with-options" v.withOptions
       ) mrpacks;

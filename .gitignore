@@ -15,7 +15,7 @@ tofu/.terraform.tfstate.lock.info
 tofu/*.tfplan
 tofu/*.tfplan.json
 
-# mdBook output. Built by .forgejo/workflows/pages.yml and published as an
+# mdBook output. Built by .github/workflows/pages.yml and published as an
 # artifact; never committed.
 docs/book/
 

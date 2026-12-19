@@ -1,20 +1,13 @@
 # ==============================================================================
 # CI
 # ==============================================================================
-# The MIRROR's copy. Its twin is .forgejo/workflows/ci.yml, and the split is
-# not cosmetic: Forgejo reads .forgejo/workflows and falls back to
-# .github/workflows only when that directory is absent. So this file runs on
-# GitHub alone — but delete .forgejo/workflows and Forgejo picks THIS file up
-# again, where `permissions:` below is ignored with a warning and neither
-# `uses:` below can run at all — see the Forgejo file.
+# The only CI. git.hu-tao.dev is the source of truth and pushes every branch to
+# the GitHub mirror, where every workflow in this directory runs; the Forgejo
+# runner was retired on 2026-12-19.
 #
-# Keep the two in step by intent rather than by copy-paste. They check the same
-# things; they differ in job layout and in that the Forgejo one uses no actions
-# at all — it runs in an image that already has Nix and therefore has no node to
-# execute a JavaScript action with. The reasons are written down over there.
-#
-# install-nix-action stays HERE because a GitHub runner is a VM with systemd and
-# sudo, which is the branch of its installer that works.
+# ACTIONS MUST STAY OFF FOR THIS REPO ON FORGEJO (Settings -> Units). With no
+# .forgejo/workflows, Forgejo falls back to running .github/workflows, and with
+# no runner those jobs would sit queued forever.
 #
 # Because the mirror is push-only, everything here must be committed on the
 # Forgejo side and allowed to flow across. Editing these files on GitHub would
@@ -41,12 +34,12 @@ jobs:
     name: Format and lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # gitleaks scans commits; a shallow clone would scan almost nothing.
           fetch-depth: 0
 
-      - uses: cachix/install-nix-action@v31.11.1
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -66,9 +59,9 @@ jobs:
     name: Evaluate the NixOS configurations
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: cachix/install-nix-action@v31.11.1
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -107,7 +100,7 @@ jobs:
       # toolchain and no system closure", and that was simply false: deploy.json
       # carries the activation path as a context-bearing string, so building it
       # built the system closure and compiled deploy-rs from source. It ran for
-      # 4m43s on this runner. flake.nix now strips that context before the
+      # 4m43s on the old Forgejo runner. flake.nix now strips that context before the
       # validator sees the file — see the comment on `checks` there — which took
       # the derivation graph from 5367 paths to 1890 and the step to seconds.
       #

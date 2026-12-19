@@ -101,6 +101,13 @@
         key = "forgejo/system_webhooks/pages_pull/secret";
       };
 
+      # === Pages ===
+      # pages-pull downloads this repo's `pages` artifact from the GitHub
+      # mirror; GitHub requires a token for that even on a public repo.
+      pages_github_token = {
+        key = "pages/github_token";
+      };
+
       # === Renovate ===
       # Both were Forgejo Actions secrets until the CI runner moved onto its own
       # untrusted box. A runner this repo explicitly does not trust does not get

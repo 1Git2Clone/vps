@@ -7,7 +7,7 @@
 #
 # Exceptions are packwiz's own: `packwiz pin <mod>` writes `pin = true` into
 # that mod's .pw.toml and update skips it; `packwiz unpin <mod>` undoes it.
-# Run by .forgejo/workflows/mods.yml on a schedule, or by hand.
+# Run by .github/workflows/mods.yml on a schedule, or by hand.
 set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
