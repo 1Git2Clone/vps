@@ -55,7 +55,7 @@ for pack in "$@"; do
         categories: ["multiplayer"], license_id: "MIT", source_url: "https://git.hu-tao.dev/hutao/vps",
         is_draft: true, requested_status: "unlisted", initial_versions: []
       }' <<<"$meta")"
-    curl -sS --fail-with-body -o "$tmp" "${auth[@]}" -F "data=$data" "$api/project" ||
+    curl -sS --fail-with-body -o "$tmp" "${auth[@]}" --form-string "data=$data" "$api/project" ||
       {
         cat "$tmp" >&2
         exit 1
@@ -114,7 +114,7 @@ EOF
         version_type: "release", featured: true, dependencies: [],
         file_parts: ["file"], primary_file: "file"
       }')"
-    curl -sS --fail-with-body -o "$tmp" "${auth[@]}" -F "data=$data" -F "file=@$file;filename=$name.mrpack" "$api/version" ||
+    curl -sS --fail-with-body -o "$tmp" "${auth[@]}" --form-string "data=$data" -F "file=@$file;filename=$name.mrpack" "$api/version" ||
       {
         cat "$tmp" >&2
         exit 1
