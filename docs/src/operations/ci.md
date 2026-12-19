@@ -24,9 +24,9 @@ then waits up to five minutes for Minecraft's `Done` line. It uses the same
 Java major versions as the deployed images (21 for world 2, 25 for the others)
 and stops the server as soon as startup succeeds. This catches mod interactions
 that the dependency checker cannot. It runs the Fabric server directly rather
-than starting the itzg container. It skips mc1's Dlaw Discord integration
-because that mod waits for a real bot token and a Discord connection during initialization;
-CI has no Discord credential. The rest of mc1's server mods still boot together.
+than starting the itzg container. It skips mc1's Discord MC Chat, which
+stops the server without its config, and that config holds a bot token CI
+does not have. The rest of mc1's server mods still boot together.
 The options packs contain the plain packs' mods plus client option overrides.
 The server boot exercises those mods; it does not load or validate client settings.
 The Option packs workflow runs on relevant pull requests, pushes to `main`,
@@ -80,7 +80,8 @@ The checks cover different failure classes:
 
 The NixOS systems are evaluated, not built or booted in CI. The Minecraft test
 does boot a server process, but it uses the pinned server mod jars from the pack
-build (apart from the Dlaw exclusion above) and a temporary flat world. It does
+build (apart from the Discord MC Chat exclusion above) and a temporary flat
+world. It does
 not exercise the itzg container's pack installation, the live server's
 configuration and world data, or a client joining. Those boundaries are
 deliberate: CI jobs have no container engine socket and must not be able to

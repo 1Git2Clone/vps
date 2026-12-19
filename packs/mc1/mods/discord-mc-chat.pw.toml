@@ -1,0 +1,13 @@
+name = "Discord MC Chat"
+filename = "Discord-MC-Chat-2.7.1.jar"
+side = "server"
+
+[download]
+url = "https://cdn.modrinth.com/data/D0sHdnXY/versions/49RyYYsL/Discord-MC-Chat-2.7.1.jar"
+hash-format = "sha512"
+hash = "2fb0acbc1a17e5444233d84a0d72c229ae88b17a2cf1702b51f016f18f8d31e09b2ceb762924016c647e7844e5e689c95d5d9d8b69df62b5a72e9e37f7afe06e"
+
+[update]
+[update.modrinth]
+mod-id = "D0sHdnXY"
+version = "49RyYYsL"

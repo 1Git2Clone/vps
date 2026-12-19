@@ -6,7 +6,7 @@ look and run better, so a pack from here can always join its world.
 
 | World                    | Join at          | Minecraft | What it is                                           | Pack                                                                                                |
 | ------------------------ | ---------------- | --------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [world 1](worlds/mc1.md) | `mc.hu-tao.dev`  | 26.1.2    | the main survival world                              | [mc.hu-tao.dev-26.1.2.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.1.2.mrpack)   |
+| [world 1](worlds/mc1.md) | `mc.hu-tao.dev`  | 26.3      | the main survival world                              | [mc.hu-tao.dev-26.3.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.3.mrpack)       |
 | [world 2](worlds/mc2.md) | `mc2.hu-tao.dev` | 1.21.1    | zombies: hordes, mutants, guns, bunkers              | [mc2.hu-tao.dev-1.21.1.mrpack](https://pages.hu-tao.dev/hutao/vps/mc2/mc2.hu-tao.dev-1.21.1.mrpack) |
 | [world 3](worlds/mc3.md) | `mc3.hu-tao.dev` | 26.2      | Vanilla+: new biomes, structures and animals         | [mc3.hu-tao.dev-26.2.mrpack](https://pages.hu-tao.dev/hutao/vps/mc3/mc3.hu-tao.dev-26.2.mrpack)     |
 | [world 4](worlds/mc4.md) | `mc4.hu-tao.dev` | 26.3      | world 1's pack, light enough for integrated graphics | [mc4.hu-tao.dev-26.3.mrpack](https://pages.hu-tao.dev/hutao/vps/mc4/mc4.hu-tao.dev-26.3.mrpack)     |

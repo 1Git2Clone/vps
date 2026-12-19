@@ -2,7 +2,7 @@
 
 <!-- description:
      World 1 on mc.hu-tao.dev: close-to-vanilla survival on Minecraft
-     26.1.2. What the server changes, what the Gemstones pack adds, and
+     26.3. What the server changes, what the Gemstones pack adds, and
      every mod in it. -->
 
 <!-- summary (the Modrinth project's, which may not hold an address):
@@ -12,9 +12,9 @@
      to keep it smooth. -->
 
 **Join at** `mc.hu-tao.dev` (also `minecraft.hu-tao.dev` or the bare IP)
-**Pack** [mc.hu-tao.dev-26.1.2.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.1.2.mrpack)
-**With options** [mc.hu-tao.dev-26.1.2-with-options.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.1.2-with-options.mrpack)
-**Minecraft** 26.1.2
+**Pack** [mc.hu-tao.dev-26.3.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.3.mrpack)
+**With options** [mc.hu-tao.dev-26.3-with-options.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.3-with-options.mrpack)
+**Minecraft** 26.3
 
 The main survival world, on hard. Gameplay stays close to vanilla: the server
 adds a few conveniences, and the pack is mostly about the game running and
@@ -41,7 +41,8 @@ looking better on your machine.
   explosions still hurt and knock you back, they just leave your builds
   alone. Server-only; nothing to install.
 - Under the hood: Lithium, FerriteCore and Krypton make the server itself
-  faster, and a Discord integration mod connects it to Discord.
+  faster, and [Discord MC Chat](https://modrinth.com/mod/discord-mc-chat)
+  relays chat, joins, deaths and advancements to Discord and back.
 
 ## What your pack adds
 
@@ -65,9 +66,8 @@ looking better on your machine.
   - [Zoomify](https://modrinth.com/mod/zoomify): a zoom key.
   - [uku's Armor HUD](https://modrinth.com/mod/ukus-armor-hud): your armor and
     its durability, next to the hotbar.
-  - More Chat History, Better Mount HUD, Borderless Mining (borderless
-    fullscreen), Mod Menu.
-- **Visuals**: Dynamic Lights (a torch in your hand lights the area),
+  - More Chat History, Better Mount HUD, Mod Menu.
+- **Visuals**: LambDynamicLights (a torch in your hand lights the area),
   3D Skin Layers, BetterGrassify, Continuity (connected textures), Sodium
   Shadowy Path Blocks, and support for resource packs that use OptiFine
   features (Entity Model/Texture Features, OptiGUI, Skyboxify, Puzzle).

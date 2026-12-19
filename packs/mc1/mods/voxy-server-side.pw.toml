@@ -3,11 +3,11 @@ filename = "voxy-server-side-fabric.jar"
 side = "both"
 
 [download]
-url = "https://cdn.modrinth.com/data/84zcagOb/versions/SvDjrd13/voxy-server-side-fabric.jar"
+url = "https://cdn.modrinth.com/data/84zcagOb/versions/3VpkZOmV/voxy-server-side-fabric.jar"
 hash-format = "sha512"
-hash = "272726af1238b6a0320af390fb7bbaf7dc4468e27a9cd9e0fe270c39f7c07f805a1a727dc0396cebb1ab33a6b4d0ff1d95e1e5e3cca18cf83229e1f5e2e03fef"
+hash = "585f346931f077f1f769311e9ef3aaabde272ab235553fba7e7f240c175e8deecbe7c9eb4697b3721e583bfa037b2c950b65a117eddf673ecd0035a4d2305d93"
 
 [update]
 [update.modrinth]
 mod-id = "84zcagOb"
-version = "SvDjrd13"
+version = "3VpkZOmV"

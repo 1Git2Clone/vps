@@ -92,7 +92,7 @@ whitelisted, then join.
 
 | World   | Join at          | Minecraft | Pack                                                                                                |
 | ------- | ---------------- | --------- | --------------------------------------------------------------------------------------------------- |
-| world 1 | `mc.hu-tao.dev`  | 26.1.2    | [mc.hu-tao.dev-26.1.2.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.1.2.mrpack)   |
+| world 1 | `mc.hu-tao.dev`  | 26.3      | [mc.hu-tao.dev-26.3.mrpack](https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.3.mrpack)       |
 | world 2 | `mc2.hu-tao.dev` | 1.21.1    | [mc2.hu-tao.dev-1.21.1.mrpack](https://pages.hu-tao.dev/hutao/vps/mc2/mc2.hu-tao.dev-1.21.1.mrpack) |
 | world 3 | `mc3.hu-tao.dev` | 26.2      | [mc3.hu-tao.dev-26.2.mrpack](https://pages.hu-tao.dev/hutao/vps/mc3/mc3.hu-tao.dev-26.2.mrpack)     |
 | world 4 | `mc4.hu-tao.dev` | 26.3      | [mc4.hu-tao.dev-26.3.mrpack](https://pages.hu-tao.dev/hutao/vps/mc4/mc4.hu-tao.dev-26.3.mrpack)     |

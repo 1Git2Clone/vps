@@ -172,6 +172,10 @@
       minecraft_rcon_password = {
         key = "minecraft/rcon_password";
       };
+      # World 1's Discord MC Chat bot; see modules/containers/minecraft.nix.
+      minecraft_discord_bot_token = {
+        key = "minecraft/discord_bot_token";
+      };
       minecraft2_rcon_password = {
         key = "minecraft2/rcon_password";
       };
