@@ -2,11 +2,10 @@
 
 Every workflow runs on the GitHub mirror,
 [1Git2Clone/vps](https://github.com/1Git2Clone/vps). The Forgejo runner was
-retired on 2026-12-19, and **every workflow is disabled for this repo on
-Forgejo** (Actions → each workflow → Disable): with no `.forgejo/workflows`,
-Forgejo falls back to `.github/workflows`, and with no runner those jobs would
-wait in its queue forever. Disabling goes by file name, so a new workflow file
-needs disabling there too, or Actions turned off under Settings → Units.
+retired on 2026-12-19, and **Actions are off for this repo on Forgejo**
+(Settings → Units → Overview): with no `.forgejo/workflows`, Forgejo falls back
+to `.github/workflows`, and with no runner those jobs would wait in its queue
+forever.
 
 | File                                 | Jobs                                                           |
 | ------------------------------------ | -------------------------------------------------------------- |
