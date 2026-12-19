@@ -66,7 +66,7 @@ let
   # worlds get corrupted. The server saves and exits well inside this.
   # World 1's chat bridge channel (Discord: right-click the channel, Copy
   # Channel ID). Not a secret: it is useless without the bot's token.
-  discordChannelId = "CHANGEME";
+  discordChannelId = "1367325655837970543";
 
   stopOptions = [
     "--security-opt=no-new-privileges:true"
