@@ -29,8 +29,7 @@ class AffectedWorldsTests(TestCase):
             "flake.nix",
             "flake.lock",
             "tests/mrpack-deps.py",
-            ".forgejo/workflows/option-packs.yml",
-            ".github/workflows/option-packs.yml",
+                    ".github/workflows/option-packs.yml",
         ):
             with self.subTest(path=path):
                 self.assertEqual(affected_worlds(["packs/mc1/index.toml", path]), WORLDS)

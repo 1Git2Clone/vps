@@ -144,6 +144,27 @@ runner can clone and cannot push. Artifacts ride the twirp `ArtifactService`
 instead, sidestepping the need entirely. See
 [CI runner isolation](../architecture/runner.md#why-layer-5-exists).
 
+## hutao/vps comes from GitHub
+
+This repo's CI runs on the GitHub mirror since the Forgejo runner was retired
+(see [CI](ci.md)), so its `pages` artifact lives there. `pages-pull` fetches
+it from `1Git2Clone/vps` after the Forgejo sweep and serves it at
+`hutao/vps`, as before; the sweep skips `hutao/vps` so stale Forgejo artifacts
+cannot overwrite it. Only artifacts built on `main` are taken, so dispatching
+`pages.yml` on a branch is a safe rehearsal.
+
+GitHub requires a token to download artifacts, even a public repo's:
+`pages/github_token` in sops, a fine-grained token for `1Git2Clone/vps` only
+with **Actions: read**. When it expires or is revoked, the unit fails with a
+401 from `api.github.com` and the site stays at its last build.
+
+No webhook reaches the VPS from GitHub, so the timer runs every five minutes:
+a push to `main` is live within about five minutes of the pages run finishing.
+
+**The other publishing repos have no runner now.** `hutao/compress`,
+`craft-projects/pages` and `skavex` keep serving their last artifact, but
+nothing builds a new one until they get a runner or move the same way.
+
 ## Adding a repo
 
 **One thing:** give the repo a workflow that uploads an artifact named exactly
@@ -296,11 +317,12 @@ its entire capability is touching one file in a bind-mounted directory; the
 `.path` unit does the privileged half. A network-facing process that can run
 `systemctl start` is a network-facing process that is root-adjacent.
 
-**The hourly timer stays**, and is now a safety net rather than the mechanism.
+**The timer stays**, and for Forgejo repos is a safety net rather than the
+mechanism (for `hutao/vps` it is the only trigger; see above).
 A webhook is a delivery and deliveries are lost — the receiver can be down
 mid-deploy, Forgejo's retries can run out, the hook can be switched off in a
 web form nothing here can see. Each of those leaves a site frozen with no error
-anywhere. The sweep makes the worst case "stale for up to an hour".
+anywhere. The sweep makes the worst case "stale for up to five minutes".
 
 ### Forgejo has to be told the destination is allowed
 

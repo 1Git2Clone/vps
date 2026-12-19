@@ -19,7 +19,6 @@ WORLDS = ("mc1", "mc2", "mc3", "mc4", "mc5")
 SHARED_FILES = {
     "flake.nix",
     "flake.lock",
-    ".forgejo/workflows/option-packs.yml",
     ".github/workflows/option-packs.yml",
 }
 

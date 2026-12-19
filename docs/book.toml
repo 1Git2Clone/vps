@@ -3,7 +3,7 @@
 # ==============================================================================
 # `docs/src/` is the source, `docs/book/` is the render, and the render is
 # gitignored: it is a build artifact that the pages workflow produces and the
-# VPS pulls. See .forgejo/workflows/pages.yml and modules/pages-pull.nix.
+# VPS pulls. See .github/workflows/pages.yml and modules/pages-pull.nix.
 #
 #   nix develop -c mdbook serve docs --open     # live reload while writing
 #   nix develop -c mdbook build docs            # what CI does

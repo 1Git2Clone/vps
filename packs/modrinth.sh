@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish each pack's .mrpack to Modrinth, so a launcher that installed it from
 # there offers "update available" instead of a re-import. Run by
-# .forgejo/workflows/modrinth.yml; usage: packs/modrinth.sh mc1 mc2 ...
+# .github/workflows/modrinth.yml; usage: packs/modrinth.sh mc1 mc2 ...
 #
 # Upsert with no IDs in the repo:
 #   - the project is the world's address as a slug (mc4.hu-tao.dev is

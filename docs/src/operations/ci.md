@@ -1,23 +1,22 @@
 # CI
 
-CI and option-pack workflows have a copy on each forge.
-**Forgejo reads `.forgejo/workflows` and falls
-back to `.github/workflows` only when that directory is absent** — a fallback,
-not a union — so the presence of `.forgejo/workflows/ci.yml` is what keeps
-Forgejo off the GitHub file. Delete it and Forgejo silently starts running a
-workflow written for GitHub, which is how this repo once ended up with a red
-run on git.hu-tao.dev.
+Every workflow runs on the GitHub mirror,
+[1Git2Clone/vps](https://github.com/1Git2Clone/vps). The Forgejo runner was
+retired on 2026-12-19, and **every workflow is disabled for this repo on
+Forgejo** (Actions → each workflow → Disable): with no `.forgejo/workflows`,
+Forgejo falls back to `.github/workflows`, and with no runner those jobs would
+wait in its queue forever. Disabling goes by file name, so a new workflow file
+needs disabling there too, or Actions turned off under Settings → Units.
 
-| File                                  | Runs on                  | Jobs                                                           |
-| ------------------------------------- | ------------------------ | -------------------------------------------------------------- |
-| `.forgejo/workflows/ci.yml`           | the dedicated runner box | one: `check`                                                   |
-| `.forgejo/workflows/pages.yml`        | the dedicated runner box | one: `pages` — builds this book, `main` only                   |
-| `.forgejo/workflows/mods.yml`         | the dedicated runner box | one: `outdated` — daily, red when a mod has a newer build [^m] |
-| `.github/workflows/ci.yml`            | the GitHub mirror        | two: `lint` and `evaluate`                                     |
-| `.forgejo/workflows/option-packs.yml` | the dedicated runner box | build, boot, then upload affected options packs                |
-| `.github/workflows/option-packs.yml`  | the GitHub mirror        | build, boot, then upload affected options packs                |
+| File                                 | Jobs                                                           |
+| ------------------------------------ | -------------------------------------------------------------- |
+| `.github/workflows/ci.yml`           | two: `lint` and `evaluate`                                     |
+| `.github/workflows/option-packs.yml` | build, boot, then upload affected options packs                |
+| `.github/workflows/pages.yml`        | one: `pages`, builds this book and the modpacks [^p]           |
+| `.github/workflows/modrinth.yml`     | one: `publish`, uploads changed packs to Modrinth, `main` only |
+| `.github/workflows/mods.yml`         | one: `outdated`, daily, red when a mod has a newer build [^m]  |
 
-The **Option packs** workflow on each forge builds the affected `-with-options`
+The **Option packs** workflow builds the affected `-with-options`
 packs, then runs **Boot the built options packs** before uploading the
 `option-packs` artifact. `packs/startup.sh` consumes the build step's output
 paths; it does not build another set of packs. It installs each pack's Fabric
@@ -26,13 +25,12 @@ then waits up to five minutes for Minecraft's `Done` line. It uses the same
 Java major versions as the deployed images (21 for world 2, 25 for the others)
 and stops the server as soon as startup succeeds. This catches mod interactions
 that the dependency checker cannot. It runs the Fabric server directly rather
-than starting the itzg container; the runner intentionally gives jobs no
-container-engine socket. It skips mc1's Dlaw Discord integration because that
-mod waits for a real bot token and a Discord connection during initialization;
+than starting the itzg container. It skips mc1's Dlaw Discord integration
+because that mod waits for a real bot token and a Discord connection during initialization;
 CI has no Discord credential. The rest of mc1's server mods still boot together.
 The options packs contain the plain packs' mods plus client option overrides.
 The server boot exercises those mods; it does not load or validate client settings.
-Both Option packs workflows run on relevant pull requests, pushes to `main`,
+The Option packs workflow runs on relevant pull requests, pushes to `main`,
 and manual dispatches. Concurrency is scoped to the branch so a pull request
 cannot cancel the main branch's pack build.
 
@@ -61,17 +59,14 @@ python3 -I packs/changed_worlds.py BASE HEAD --pull-request
 
 ## What a CI run does
 
-Forgejo is the source of truth. A push or pull request runs its CI first; pushes
-to `main` are mirrored to GitHub, where the GitHub workflow runs the same checks
-with a different job layout.
+Forgejo is the source of truth. Its push mirror carries every push, branches
+included, to GitHub, where the workflows run.
 
 ```mermaid
 flowchart LR
-    change[Change in Forgejo] --> forgejo[Forgejo CI]
-    forgejo -->|push to main| mirror[GitHub mirror]
+    change[Push to Forgejo] --> mirror[GitHub mirror]
     mirror --> github[GitHub CI]
-    forgejo --> verdict[Checks pass or report a failure]
-    github --> verdict
+    github --> verdict[Checks pass or report a failure]
 ```
 
 The checks cover different failure classes:
@@ -140,13 +135,16 @@ nonzero and includes the server log tail when it times out.
 
 The output-reader and world-selection regression tests use small Python child
 processes and temporary Git repositories. They need neither Java nor network
-access. Pre-commit and both CI workflows run them; to run them directly:
+access. Pre-commit and CI run them; to run them directly:
 
 ```sh
 python3 -I -m unittest discover -s packs -p 'test_*.py'
 ```
 
 [^m]: See [Staying current](../minecraft/packs.md#staying-current).
+
+[^p]: It only uploads an artifact. The VPS fetches the newest one built on
+    `main`; see [Pages](pages.md#hutaovps-comes-from-github).
 
 | Check    | What                                                                                                                                                                                                                                         |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -157,49 +155,16 @@ python3 -I -m unittest discover -s packs -p 'test_*.py'
 edited on GitHub is overwritten by the next sync, and CI can lag a push until
 Forgejo's mirror job runs (_Synchronize Now_ in the repo's mirror settings).
 
-## Why the two files differ
-
-Not tidiness — each difference is forced.
-
-- **Job layout.** The Forgejo file is one job; the mirror's is two. The runner
-  keeps a nix store between runs now that it has its own box, but the `.#ci`
-  shell still has to be realised, and two jobs would pay that in parallel on
-  `capacity: 2`.
-- **Actions, or none at all.** The Forgejo job runs on the `nix` label —
-  `nixos/nix`, which already contains Nix — so there is no
-  `cachix/install-nix-action` to run and no Nix to download per run. That image
-  carries **no node**, and every JavaScript action is executed by a node binary
-  inside the job container, so the CI file has no `uses:` whatsoever and does
-  its own `git fetch` in place of `actions/checkout`.
-
-  That is a property of **this label**, not of the runner. Since 2026-09-21
-  there is also `nix-node` — nix and node in one locally built image — on which
-  `uses:` works normally. These two workflows have not moved to it and do not
-  need to; see [the job image](../architecture/runner.md#the-job-image-and-the-second-label)
-  for when a repo should.
-
-  `pages.yml` is the exception that proves it. It needs one action —
-  `upload-artifact`, which has no shell equivalent — so it puts the dev shell's
-  node on `$GITHUB_PATH` first, which is why `nodejs` is in the `ci` shell
-  despite nothing here being a node project. Skipping that step fails the job
-  with `crun: executable file 'node' not found in $PATH` before the action runs
-  at all. `skavex` and `hutao/compress` publish the same way.
-
-  The image is not only a saving, it is the fix: on `ubuntu-latest`
-  (`node:22-bookworm`) `install-nix-action` exits 127, because the branch it
-  takes without systemd runs `sudo mkdir -p /etc/nix` and that image has no
-  sudo. The job is already root, so the sudo bought nothing to begin with.
-
-`permissions:` is a GitHub-only field. Forgejo ignores it with a workflow
-warning, which is why the Forgejo file omits it rather than carrying a line
-that does nothing.
+To try a workflow on a branch before merging, push the branch and dispatch it:
+`gh workflow run pages.yml -R 1Git2Clone/vps --ref <branch>`. Pages builds but
+does not go live from a branch, and Modrinth refuses to run off `main`.
 
 ## System evaluation and pack startup
 
-Both forges evaluate the NixOS system configurations rather than building
+CI evaluates the NixOS system configurations rather than building
 their multi-gigabyte closures. This catches what actually breaks the configs —
 a typo'd option, a missing module argument, an infinite recursion — without
-asking a runner to realise a whole system closure. The Option packs workflows
+asking a runner to realise a whole system closure. The Option packs workflow
 build the modpacks and boot their Fabric servers, which exercises the real
 server-side mods without building or starting the NixOS hosts.
 
@@ -219,9 +184,9 @@ Five checks and one package are built rather than evaluated, and each for a reas
 | `mc<N>-pack`                 | every hard dependency in a world's modpack, on both sides. Run by the `lint` job's pre-commit hook rather than named here; it fetches the packs' jars (~300 MB for mc3) into a job container that starts empty                                                                                          |
 
 `runner-firewall` — the real two-node VM test with real packets — is **not** in
-CI. It needs `/dev/kvm`, and these are shared-vCPU Hetzner instances with no
-nested virtualisation; qemu's TCG software emulation was measured at roughly 5×
-slower just to boot two minimal nodes. It stays hand-run on a machine with KVM:
+CI. It needs `/dev/kvm`, which GitHub's hosted runners do not offer; qemu's
+TCG software emulation was measured at roughly 5× slower just to boot two
+minimal nodes. It stays hand-run on a machine with KVM:
 
 ```sh
 nix build .#checks.x86_64-linux.runner-firewall -L
@@ -234,50 +199,7 @@ running-worlds cap and `minecraft-scaler` against three stand-in worlds:
 nix build .#checks.x86_64-linux.minecraft-cap -L
 ```
 
-## Writing a workflow that runs here
-
-The runner is a different machine from the VPS, with no access to its volumes
-and a six-path allow-list to its Forgejo instance. Five consequences:
-
-1. **The label decides whether `uses:` works at all.** `nix` has no node, so a
-   JavaScript action cannot execute on it — the failure is
-   `crun: executable file 'node' not found in $PATH`, before the action runs.
-   Pick `nix-node` for a workflow that wants `actions/checkout` or any other
-   action, and pick it for **any private repo**: a hand-written `git fetch` is
-   anonymous unless the author threads the job token through it, which works on
-   a public repo and fails on a private one. Full list of labels and what each
-   carries: [the job image](../architecture/runner.md#the-job-image-and-the-second-label).
-2. **`upload-artifact` must be the Forgejo fork.** GitHub's bundles
-   `@actions/artifact` v2, which decides a Forgejo instance is GitHub
-   Enterprise Server and **throws before opening a socket** — zero HTTP
-   requests, invisible in access logs. Use `forgejo/upload-artifact@v5`; a bare
-   `uses:` resolves against `https://code.forgejo.org`, which is correct for
-   it.
-3. **Publishing writes an artifact, never a volume.** See [Pages](pages.md).
-4. **A bare `uses:` resolves against `DEFAULT_ACTIONS_URL`** — which defaults
-   to `https://data.forgejo.org`, a mirror of `actions/*` and nothing
-   third-party. A third-party action must name its host, or it fails with
-   `remote: Not found`. Pointing `DEFAULT_ACTIONS_URL` at github.com would fix
-   it instance-wide, at the cost of making every bare `uses:` resolve to
-   whoever holds that name on an open-registration forge.
-5. **Of `/api/v1`, only releases.** A job can create a release and upload its
-   assets (`/api/v1/repos/*/*/releases`, `…/releases/*/assets`) with its own
-   token; any other API call gets `403 not permitted from a CI runner`, from
-   Caddy, with no hint in Forgejo's logs. See
-   [runner isolation](../architecture/runner.md#why-layer-5-exists).
-
-Caching works normally — see
-[why the cache works when artifacts did not](../architecture/runner.md#why-the-cache-works-when-artifacts-did-not).
-`No cache found.` is the successful-but-empty branch, not a broken cache.
-
 ## Known gaps
 
-- Actions are pinned by **moving tag** rather than commit SHA.
-- `pages.yml` still puts the dev shell's node on `$GITHUB_PATH` before its one
-  `uses:` step. Moving that job to `nix-node` would delete the step; it has not
-  been done, because the same file is `skavex`'s and the two are kept identical
-  deliberately.
-- The `nix-node` image is rebuilt only when `flake.lock` moves, so a CVE in its
-  node or curl waits for a flake bump.
+- Each job starts with an empty nix store; nothing is cached between runs.
 - The artifact pull has no size cap (`--max-time` bounds time, not bytes).
-- Job containers do not yet use `--userns=auto`.

@@ -11,7 +11,7 @@
 #
 # This builds the .mrpack from one of them. modules/containers/minecraft.nix
 # mounts it into that world's container, where itzg installs it and skips every
-# `client` file; .forgejo/workflows/pages.yml publishes the SAME file for
+# `client` file; .github/workflows/pages.yml publishes the SAME file for
 # players to download. One build, both consumers: the server and the pack
 # cannot drift apart.
 #

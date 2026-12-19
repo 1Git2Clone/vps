@@ -12,7 +12,7 @@ what the server runs and what players install.
 | the worlds       | `modules/containers/minecraft.nix`     | one `itzg/minecraft-server` container each, on its own volume, RCON on loopback only      |
 | the packs        | `packs/mc1` to `packs/mc5`             | each world's mods, pinned, with the side each one runs on                                 |
 | the pack build   | `packs/mrpack.nix`                     | turns a pack into one `.mrpack`, plus the dependency check                                |
-| the downloads    | `.forgejo/workflows/pages.yml`         | publishes the same `.mrpack` files on pages                                               |
+| the downloads    | `.github/workflows/pages.yml`          | publishes the same `.mrpack` files on pages                                               |
 
 Waking, sleeping, the cap of two and the whitelist-gated wake are described in
 [Worlds on demand](../architecture/services.md#worlds-on-demand-at-most-two-at-once);

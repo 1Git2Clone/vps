@@ -6,8 +6,10 @@
 # packs are skipped, so this is safe on every push. Pages stays the source of
 # truth; Modrinth only adds the "update available" button.
 #
-# Its own workflow, not a pages.yml step, so it can be dispatched on a branch
-# without publishing that branch's handbook.
+# Its own workflow, not a pages.yml step, so the two fail separately.
+#
+# MODRINTH_TOKEN is a Modrinth PAT with create, read and write on projects and
+# versions; packs/modrinth.sh says why each is needed.
 name: Modrinth
 
 on:
@@ -19,22 +21,22 @@ concurrency:
   group: modrinth
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     name: Publish the packs
-    # The same image and NIX_CONFIG as ci.yml; see the notes there.
-    runs-on: nix
-    env:
-      NIX_CONFIG: experimental-features = nix-command flakes
+    # A dispatch on a branch would publish that branch's packs to players.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
     steps:
-      # Only the current commit is read locally; the previous release's hash
-      # comes from Modrinth and is used directly in the comparison URL.
-      - name: Checkout
-        run: |
-          git init -q -b main .
-          git remote add origin "${{ github.server_url }}/${{ github.repository }}"
-          git fetch -q --depth 1 origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
 
       - name: Upload changed packs
         env:
