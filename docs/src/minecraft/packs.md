@@ -108,8 +108,13 @@ client: mods/voxy-0.2.18-beta-26.1.2.jar needs sodium ['=0.0.0', '>=0.9.1- <=0.9
 ```
 
 The fix for a range is usually `packwiz pin` on the older library, plus pins
-on whatever else then wants the newer one. mc1 pins Iris to 1.11.7, because
-Voxy 0.2.21 declares it breaks Iris 1.12 and later.
+on whatever else then wants the newer one. It also names a mod whose
+`breaks` matches another mod's version, which Fabric refuses to launch with.
+mc1 pins a set that lets Voxy and Iris load together on 26.3: Voxy breaks Iris
+1.12 and later, Sodium 0.9.3 and later break Iris 1.12.0 and earlier, so Iris
+stays on 1.11.7 with Sodium 0.9.2, Voxy 0.2.20, and the Sodium Extra, Reese's,
+Better Block Entities and More Culling builds that accept Sodium 0.9.2. Unpin
+them together once Voxy accepts Iris 1.12.
 
 The Option packs workflow boots each built options pack with its pinned
 server-side mods and Fabric loader,

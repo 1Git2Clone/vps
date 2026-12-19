@@ -13,6 +13,19 @@ import zipfile
 
 jars_file, minecraft, fabricloader = sys.argv[1:4]
 jars = json.load(open(jars_file))
+# The pack's config/fabric_loader_dependencies.json, if any: the loader applies
+# its "-depends"/"-breaks" removals before resolving, so the check does too.
+overrides = json.load(open(sys.argv[4]))["overrides"] if len(sys.argv) > 4 else {}
+
+
+def declared(mod, kind):
+    """A mod's depends/breaks with the pack's loader overrides applied."""
+    found = dict(mod.get(kind) or {})
+    rules = overrides.get(mod.get("id"), {})
+    for dep in rules.get("-" + kind, {}):
+        found.pop(dep, None)
+    found.update(rules.get("+" + kind, {}))
+    return found
 
 # Provided by the platform, not by any mod jar. Fabric Loader ships
 # MixinExtras inside its own jar (0.5.5 in loader 0.20.1).
@@ -122,11 +135,16 @@ for side in ("server", "client"):
     for path, _, jsons in present:
         # Only the outer jar's depends: a nested jar's are its parent's business,
         # and the parent ships what they need.
-        for dep, rng in ((jsons[0] if jsons else {}).get("depends") or {}).items():
+        for dep, rng in declared(jsons[0] if jsons else {}, "depends").items():
             if dep not in provided:
                 missing.append(f"{side}: {path} needs {dep} {rng}")
             elif provided[dep] is not None and satisfies(provided[dep], rng) is False:
                 missing.append(f"{side}: {path} needs {dep} {rng}, pack has {provided[dep]}")
+        # `breaks` refuses the launch just as hard: on 26.3 every Sodium breaks
+        # Iris <=1.12.0 and Voxy breaks Iris >=1.12, and mc1 shipped all three.
+        for dep, rng in declared(jsons[0] if jsons else {}, "breaks").items():
+            if dep in provided and provided[dep] is not None and satisfies(provided[dep], rng) is True:
+                missing.append(f"{side}: {path} breaks {dep} {rng}, pack has {provided[dep]}")
     print(f"pack: {side} gets {len(present)} mods")
 
 # Version ranges are evaluated too. They used not to be, on the theory that a
@@ -136,7 +154,7 @@ for side in ("server", "client"):
 # ${version}, a date) is not judged, as Fabric's own string compare would be
 # guesswork here.
 if missing:
-    print("pack: unmet hard dependencies", file=sys.stderr)
+    print("pack: unmet hard dependencies or declared conflicts", file=sys.stderr)
     for m in missing:
         print("  " + m, file=sys.stderr)
     sys.exit(1)
