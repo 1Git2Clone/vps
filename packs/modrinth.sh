@@ -55,7 +55,12 @@ for pack in "$@"; do
         categories: ["multiplayer"], license_id: "MIT", source_url: "https://git.hu-tao.dev/hutao/vps",
         is_draft: true, requested_status: "unlisted", initial_versions: []
       }' <<<"$meta")"
-    id="$(curl -sS --fail-with-body "${auth[@]}" -F "data=$data" "$api/project" | jq -r .id)"
+    curl -sS --fail-with-body -o "$tmp" "${auth[@]}" -F "data=$data" "$api/project" ||
+      {
+        cat "$tmp" >&2
+        exit 1
+      }
+    id="$(jq -r .id "$tmp")"
     status=draft
     echo "$pack: created project $slug ($id)"
     ;;
