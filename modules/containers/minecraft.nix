@@ -16,7 +16,7 @@
 # purpose — world 2's mods are built for 1.21.1:
 #
 #   world       pack   MC        hostnames                RCON (loopback)   volume
-#   minecraft   mc1    26.1.2    minecraft. mc. bare IP   25575             minecraft_data
+#   minecraft   mc1    26.3      minecraft. mc. bare IP   25575             minecraft_data
 #   minecraft2  mc2    1.21.1    mc2.                     25576             minecraft2_data
 #   minecraft3  mc3    26.2      mc3.                     25577             minecraft3_data
 #   minecraft4  mc4    26.3      mc4.                     25578             minecraft4_data
@@ -64,6 +64,10 @@ let
   # Docker's default stop grace is 10s. A large world does not finish saving in
   # 10s, and the weekly backup stops the server — a SIGKILL mid-save is how
   # worlds get corrupted. The server saves and exits well inside this.
+  # World 1's chat bridge channel (Discord: right-click the channel, Copy
+  # Channel ID). Not a secret: it is useless without the bot's token.
+  discordChannelId = "CHANGEME";
+
   stopOptions = [
     "--security-opt=no-new-privileges:true"
     # exec: mods unpack their native libraries into /tmp and load them from
@@ -99,6 +103,10 @@ let
       # (see packs/mrpack.nix): itzg's patch ops, applied on every start to the
       # file the mod generated, so every key not named keeps the mod's default.
       patches ? [ ],
+      # Whole config files, by name, copied into /data/config on every start.
+      # itzg fills in ${CFG_*} from the container's environment as it copies,
+      # which is how a secret gets into one without living in the store.
+      configFiles ? { },
     }:
     let
       # Every world's: FallingTree fells trees of up to 200 logs, not 100, so
@@ -156,6 +164,9 @@ let
         SPAWN_PROTECTION = "0";
       }
       // lib.optionalAttrs (level != null) { LEVEL = level; }
+      # itzg skips a /config file whose copy in /data is newer, which after the
+      # first start is always: the store's mtime is 1970.
+      // lib.optionalAttrs (configFiles != { }) { SYNC_SKIP_NEWER_IN_DESTINATION = "false"; }
       // {
         PATCH_DEFINITIONS = "/patches.json";
       };
@@ -176,7 +187,8 @@ let
         # pack's store name does.
         "${pack}:/modpack/${pack.name}:ro"
       ]
-      ++ [ "${patchSet}:/patches.json:ro" ];
+      ++ [ "${patchSet}:/patches.json:ro" ]
+      ++ lib.mapAttrsToList (file: src: "${src}:/config/${file}:ro") configFiles;
 
       # The heap plus 1.5G for what the JVM keeps outside it (metaspace,
       # native buffers, mod natives) and the /tmp tmpfs. A heap that outgrew
@@ -199,6 +211,9 @@ in
       lib.nameValuePair "${w}.env" {
         content = ''
           RCON_PASSWORD=${config.sops.placeholder."${w}_rcon_password"}
+        ''
+        + lib.optionalString (w == "minecraft") ''
+          CFG_DISCORD_BOT_TOKEN=${config.sops.placeholder.minecraft_discord_bot_token}
         '';
       }
     ) worlds
@@ -218,6 +233,19 @@ in
       # heap than the extra room buys, and the box needs the leeway more.
       maxMemory = "5G";
       motd = "A Place for Gemstones to Chill";
+      # The Discord chat bridge. The mod stops the server when this file is
+      # missing, so it ships with the world rather than being set up by hand.
+      # Keys left out keep the mod's defaults (join/leave, chat, deaths and
+      # advancements, start/stop); it writes the full file back on start.
+      configFiles."discord-mc-chat.json" = pkgs.writeText "discord-mc-chat.json" (
+        builtins.toJSON {
+          generic = {
+            botToken = "\${CFG_DISCORD_BOT_TOKEN}";
+            channelId = discordChannelId;
+            notifyUpdates = false;
+          };
+        }
+      );
     };
 
     # Second world: the zombie set. Its own volume and its own RCON password —
@@ -226,7 +254,7 @@ in
     # MAX_MEMORY is 4G rather than 6G: the box is a cx43 (16 G) and also runs
     # mail, forgejo, grafana and tempo. 6G + 6G leaves no headroom.
     #
-    # ITS PACK IS ON 1.21.1, NOT world 1's 26.1.2. The zombie mods this world
+    # ITS PACK IS ON 1.21.1, NOT world 1's 26.3. The zombie mods this world
     # exists for are built for 1.21.1 and stop there, so the version is the
     # whole point rather than an oversight — do not "sync" it with world 1.
     #

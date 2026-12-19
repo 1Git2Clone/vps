@@ -108,13 +108,13 @@ client: mods/voxy-0.2.18-beta-26.1.2.jar needs sodium ['=0.0.0', '>=0.9.1- <=0.9
 ```
 
 The fix for a range is usually `packwiz pin` on the older library, plus pins
-on whatever else then wants the newer one. mc1 pins Sodium 0.9.1, Sodium
-Extra 0.9.3 and Reese's Sodium Options 2.2.3 for Voxy 0.2.18.
+on whatever else then wants the newer one. mc1 pins Iris to 1.11.7, because
+Voxy 0.2.21 declares it breaks Iris 1.12 and later.
 
 The Option packs workflow boots each built options pack with its pinned
 server-side mods and Fabric loader,
-then waits for Minecraft's `Done` line. The startup test skips mc1's Dlaw
-Discord integration because it needs a real bot token and waits for Discord;
+then waits for Minecraft's `Done` line. The startup test skips mc1's Discord
+MC Chat because it stops the server without its config and bot token;
 all other server mods are loaded together. This catches startup crashes from
 mod interactions that a dependency graph cannot detect. See
 [CI and validation](../operations/ci.md) for what the check covers, how to run
@@ -233,7 +233,7 @@ leak onto the server.
 
 ```sh
 nix build --print-out-paths .#mc1-mrpack | xargs sha256sum
-curl -s https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.1.2.mrpack | sha256sum
+curl -s https://pages.hu-tao.dev/hutao/vps/mc1/mc.hu-tao.dev-26.3.mrpack | sha256sum
 ```
 
 ## A new world

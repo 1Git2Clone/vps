@@ -15,8 +15,8 @@ exit.
 The first run needs network access to download Fabric's installer and the
 Minecraft server files. CI supplies Java 21 for Minecraft 1.21.x and Java 25
 for Minecraft 26.x. This test does not start the itzg container or load a
-world's live server data. It omits mc1's Dlaw Discord integration because
-that mod requires a real bot token and waits for Discord during initialization.
+world's live server data. It omits mc1's Discord MC Chat because that mod
+stops the server when its config, which holds a bot token, is missing.
 """
 
 from __future__ import annotations
@@ -54,8 +54,8 @@ DOWNLOAD_TIMEOUT_SECONDS = 300
 INSTALL_TIMEOUT_SECONDS = 300
 JAVA_HEAP = "2G"
 STARTUP_EXCLUSIONS: dict[str, str] = {
-    "mods/dlaw-fabric-3.0.1-all.jar": (
-        "Dlaw needs a valid Discord bot token and waits for Discord at startup"
+    "mods/Discord-MC-Chat-2.7.1.jar": (
+        "Discord MC Chat stops the server without its config, which holds a bot token"
     ),
 }
 

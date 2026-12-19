@@ -1,13 +1,13 @@
 name = "voxy"
-filename = "voxy-0.2.18-beta-26.1.2.jar"
+filename = "voxy-0.2.21-beta.jar"
 side = "client"
 
 [download]
-url = "https://cdn.modrinth.com/data/fxxUqruK/versions/Zt3LPI0b/voxy-0.2.18-beta-26.1.2.jar"
+url = "https://cdn.modrinth.com/data/fxxUqruK/versions/5tsTC1sY/voxy-0.2.21-beta.jar"
 hash-format = "sha512"
-hash = "2683d18f0675d9154fc37629903dbe15072bb0482b0882f89a3e8b96ca06d360b99aa86432f1e3a06bee3311efa764d9812e0c5e4735f83866439b1e1f5e17d7"
+hash = "b9620d4afcc465e62ee4fa1542f53bd509a645d122bfb1175f3928db8625da3d1daca0a1389e932d31d5d9a03a98ddc454d3a6cbc6db3b608fff8e5ffb61a28b"
 
 [update]
 [update.modrinth]
 mod-id = "fxxUqruK"
-version = "Zt3LPI0b"
+version = "5tsTC1sY"

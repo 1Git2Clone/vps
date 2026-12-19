@@ -1,13 +1,13 @@
 name = "Lithium"
-filename = "lithium-fabric-0.24.7+mc26.1.2.jar"
+filename = "lithium-fabric-0.26.6+mc26.3.jar"
 side = "both"
 
 [download]
-url = "https://cdn.modrinth.com/data/gvQqBUqZ/versions/Oqq8TOAV/lithium-fabric-0.24.7%2Bmc26.1.2.jar"
+url = "https://cdn.modrinth.com/data/gvQqBUqZ/versions/W9og9eYF/lithium-fabric-0.26.6%2Bmc26.3.jar"
 hash-format = "sha512"
-hash = "37240bdbf93c19fdc6aa632d89223639f0ef9d923ee1793b33d624946b0482cc972834049ed07d71db3494e16c9de68e755937aac7c4ac5d7291bd38c1425899"
+hash = "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403"
 
 [update]
 [update.modrinth]
 mod-id = "gvQqBUqZ"
-version = "Oqq8TOAV"
+version = "W9og9eYF"
