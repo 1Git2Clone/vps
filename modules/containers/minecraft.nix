@@ -243,6 +243,8 @@ in
             botToken = "\${CFG_DISCORD_BOT_TOKEN}";
             channelId = discordChannelId;
             notifyUpdates = false;
+            # Its lag alert posts every few seconds while the server is behind.
+            announceHighMspt = false;
           };
         }
       );
