@@ -63,6 +63,11 @@ in
     "net.netfilter.nf_conntrack_max" = 1048576;
     "net.netfilter.nf_conntrack_tcp_timeout_syn_sent" = 20;
     "net.netfilter.nf_conntrack_tcp_timeout_syn_recv" = 20;
+    # A path that silently drops full-size packets (no ICMP back) stalls a TCP
+    # stream at the same byte every time until one side resets it. A player in
+    # Malaysia lost world 1 at ~1.75 MB on every join until this was on;
+    # probing shrinks the segment size after the stall instead.
+    "net.ipv4.tcp_mtu_probing" = 1;
   };
 
   networking.nftables = {
