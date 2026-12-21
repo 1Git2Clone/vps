@@ -2,10 +2,10 @@
 
 [![CI Icon]][CI Status]&emsp;[![Pages Icon]][Pages Status]&emsp;[![Handbook Icon]][Handbook]&emsp;[![Status Icon]][Status]&emsp;[![NixOS Icon]][NixOS]
 
-[CI Icon]: https://git.hu-tao.dev/hutao/vps/badges/workflows/ci.yml/badge.svg
-[CI Status]: https://git.hu-tao.dev/hutao/vps/actions
-[Pages Icon]: https://git.hu-tao.dev/hutao/vps/badges/workflows/pages.yml/badge.svg
-[Pages Status]: https://git.hu-tao.dev/hutao/vps/actions
+[CI Icon]: https://github.com/1Git2Clone/vps/actions/workflows/ci.yml/badge.svg
+[CI Status]: https://github.com/1Git2Clone/vps/actions/workflows/ci.yml
+[Pages Icon]: https://github.com/1Git2Clone/vps/actions/workflows/pages.yml/badge.svg
+[Pages Status]: https://github.com/1Git2Clone/vps/actions/workflows/pages.yml
 [Handbook Icon]: https://img.shields.io/badge/docs-handbook-7aa2f7
 [Handbook]: https://docs.hu-tao.dev/
 [Status Icon]: https://img.shields.io/badge/uptime-status%20page-7aa2f7
