@@ -153,6 +153,15 @@ own root mail — and RFC 5321 requires it to be deliverable. **`setup alias add
 now fails on purpose: aliases are a git change**, because an alias that exists
 only in the `dms_config` volume is state this repo does not describe.
 
+Every other address on the domain is a catch-all: a `postfix-regexp.cf` rule
+rewrites `whatever@` to `ivan+whatever@`, so the made-up name survives into
+the envelope and sieve can file it with `envelope :detail "to"` — BCC
+included, which a To/Cc header test misses. DMS appends that map after the
+exact aliases, and `ivan@` maps to itself there, so the real mailbox never
+reaches the rule; **a second mailbox needs its own self-alias and a place in
+the rule's exclusion**, or its mail lands in `ivan@`. The catch-all accepts
+every dictionary-spam guess, so rspamd is the only filter in front of it.
+
 ## The Cloudflare tokens
 
 There are two, with different scopes, and confusing them produces a failure
