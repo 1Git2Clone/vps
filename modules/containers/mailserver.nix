@@ -4,7 +4,7 @@
 # SMTP/IMAP are published directly on 25/465/587/993: an MX record has to be
 # reachable at the host, so none of this can sit behind cloudflared. Only the
 # webmail is proxied, at mail.<domain>.
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   inherit (config.infra) domain proxyNetwork;
@@ -36,7 +36,8 @@ let
   # A plain string, not a sops secret, on the same reasoning infra.acmeEmail is
   # written down: a contact address is not a credential. The target is the one
   # real mailbox on the domain.
-  aliasTarget = "ivan@${domain}";
+  mailbox = "ivan";
+  aliasTarget = "${mailbox}@${domain}";
 
   # DMS reads this out of its config volume and compiles it into
   # /etc/postfix/virtual. Declared here rather than created with
@@ -51,9 +52,28 @@ let
   # The trade, stated plainly: the mount is read-only, so `setup alias add` will
   # fail from now on. Aliases are a git change. That is the intent, not a
   # side effect.
+  #
+  # The real mailbox maps to itself so that postfix stops here for it (and for
+  # its +detail addresses) and never consults the catch-all in virtualRegexp.
+  # A second mailbox needs the same line.
   virtualAliases = pkgs.writeText "postfix-virtual.cf" ''
     postmaster@${domain} ${aliasTarget}
     abuse@${domain} ${aliasTarget}
+    ${aliasTarget} ${aliasTarget}
+  '';
+
+  # The catch-all: every other address on the domain becomes a +detail of the
+  # real mailbox, so whatever@ arrives as ivan+whatever@. The made-up name is
+  # then in the envelope (sieve: envelope :detail "to"), which survives BCC,
+  # where a To/Cc header test does not. A plain `@domain` line in
+  # virtualAliases would deliver too, but as bare ivan@, the name lost.
+  #
+  # DMS appends this map AFTER the texthash one (aliases.sh,
+  # _add_to_or_update_postfix_main), so the exact aliases above win. The
+  # lookahead and the [^+] keep the rule from matching its own output even if
+  # that order ever changed, which would otherwise loop ivan+ivan+...
+  virtualRegexp = pkgs.writeText "postfix-regexp.cf" ''
+    /^(?!(?:postmaster|abuse|${mailbox})@)([^+@]+)@${lib.escapeRegex domain}$/ ${mailbox}+$1@${domain}
   '';
 
   # DMS runs its own fail2ban (ENABLE_FAIL2BAN below) and its stock
@@ -233,6 +253,7 @@ in
         "dms_config:/tmp/docker-mailserver"
         # Nested inside the volume above; see the comment on virtualAliases.
         "${virtualAliases}:/tmp/docker-mailserver/postfix-virtual.cf:ro"
+        "${virtualRegexp}:/tmp/docker-mailserver/postfix-regexp.cf:ro"
         "${fail2banJail}:/tmp/docker-mailserver/fail2ban-jail.cf:ro"
         "/var/lib/acme/${domain}:${certDir}:ro"
         "/etc/localtime:/etc/localtime:ro"
