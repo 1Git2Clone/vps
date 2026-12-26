@@ -8,11 +8,23 @@
 #
 # The consequence is that forgejo's in-container OpenSSH absorbs the internet's
 # routine SSH scanning, which is what the fail2ban forgejo-ssh jail watches.
-{ config, ... }:
+{ config, pkgs, ... }:
 
 let
   inherit (config.infra) domain proxyNetwork;
   fqdn = "git.${domain}";
+
+  # Post-quantum key exchange only: the hybrid ML-KEM-768 + X25519, OpenSSH
+  # 9.9+ (the image ships 10.3). A session recorded today cannot be decrypted
+  # later by a quantum computer. A client without it is refused at the
+  # handshake ("no matching key exchange method found"), scanners included.
+  #
+  # Through the image's own hook: its sshd_config template ends in
+  # `Include $SSH_INCLUDE_FILE` and sets no KexAlgorithms itself, so this is
+  # the only value sshd sees. Mounted outside /data, which is the volume.
+  sshdKex = pkgs.writeText "sshd-kex.conf" ''
+    KexAlgorithms mlkem768x25519-sha256
+  '';
 in
 {
   virtualisation.oci-containers.containers.forgejo = {
@@ -163,6 +175,9 @@ in
       FORGEJO__server__HTTP_PORT = "4242";
       FORGEJO__server__SSH_PORT = "22";
       FORGEJO__server__ROOT_URL = "https://${fqdn}/";
+
+      # Read by the image's s6 openssh setup, not by forgejo; see sshdKex.
+      SSH_INCLUDE_FILE = "/etc/ssh/sshd-kex.conf";
     };
 
     ports = [ "22:22" ];
@@ -170,6 +185,7 @@ in
     volumes = [
       "forgejo_data:/data"
       "/etc/localtime:/etc/localtime:ro"
+      "${sshdKex}:/etc/ssh/sshd-kex.conf:ro"
     ];
 
     networks = [ proxyNetwork ];

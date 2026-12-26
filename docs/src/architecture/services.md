@@ -122,6 +122,13 @@ git remotes stay portless: ssh has no service discovery — it reads no `SRV`
 record — so anything else has to be spelled out in every clone URL or every
 client's ssh config.
 
+Forgejo's sshd on 22 only offers the post-quantum key exchange
+`mlkem768x25519-sha256` (OpenSSH 9.9+), set through the image's
+`SSH_INCLUDE_FILE` hook. An older client is refused at the handshake. Its
+OpenSSH (10.3 in the 17.0.5 image) cannot verify `ssh-mldsa44-ed25519` login
+keys, so git still logs in with an Ed25519 key, even though Forgejo 17.0.3+
+accepts the hybrid one on the settings page.
+
 ## caddy is built here, not pulled
 
 caddy is one of three locally built images (with pages-hook and the serenity
