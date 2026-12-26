@@ -72,6 +72,7 @@ locals {
   # 2026-10-21. Same record IDs; the moved blocks in module.dns carry existing
   # state across, so these only matter when planning from empty state.
   dns_tailnet_records = {
+    admin       = "c818f5fc4f5d120a5610305a70740c08"
     auth        = "9d35110a1748b90d1ae117c8487aec89"
     dozzle      = "3ab68becc67f0b5cfa1270091b18b720"
     grafana     = "007693e357dd0d4a75056a3e42882ad8"
