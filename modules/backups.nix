@@ -53,7 +53,8 @@ in
     paths = [
       "/var/lib/docker/volumes"
       # Native services' state, as each leaves Docker.
-      "/var/lib/uptime-kuma"
+      # A DynamicUser's state; /var/lib/uptime-kuma is only a symlink.
+      "/var/lib/private/uptime-kuma"
       "/var/lib/navidrome"
       "/var/backup/postgresql"
       "/var/lib/image-archive"

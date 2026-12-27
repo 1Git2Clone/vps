@@ -1,8 +1,7 @@
 # ==============================================================================
 # Uptime Kuma — status page
 # ==============================================================================
-# A NATIVE HOST SERVICE since 2026-12-27, its own user, the
-# shared sandbox (modules/hardening.nix). It listens on 127.0.0.1 only
+# A NATIVE HOST SERVICE since 2026-12-27 (services.uptime-kuma). It listens on 127.0.0.1 only
 # (`infra.loopbackPorts.kuma`), a port the firewall lets caddy's uid alone
 # open. Its monitors leave like any host process: public names resolve to this
 # host's public address, and the tailnet vhosts are probed at
@@ -62,54 +61,14 @@ let
   };
 in
 {
-  users.users.kuma = {
-    isSystemUser = true;
-    uid = config.infra.serviceId.kuma;
-    group = "kuma";
-  };
-
-  # The upstream module for the package, its environment and `ping` on PATH;
-  # the serviceConfig is ours, so it starts from the shared sandbox like every
-  # other native service rather than from upstream's DynamicUser one.
+  # The upstream module as it is: a DynamicUser in its own sandbox, on
+  # 127.0.0.1. State in /var/lib/private/uptime-kuma.
   services.uptime-kuma = {
     enable = true;
     settings.PORT = toString config.infra.loopbackPorts.kuma;
   };
 
   systemd = {
-    services.uptime-kuma.serviceConfig = lib.mkForce (
-      config.infra.hardening
-      // {
-        # A fresh kuma hands its admin account to the first visitor.
-        ExecStartPre = [
-          "+${
-            config.infra.copyDockerVolume {
-              volume = "kuma_data";
-              stateDir = "uptime-kuma";
-              marker = "kuma.db";
-              user = "kuma";
-            }
-          }"
-        ];
-        ExecStart = "${config.services.uptime-kuma.package}/bin/uptime-kuma-server";
-        User = "kuma";
-        Group = "kuma";
-        StateDirectory = "uptime-kuma";
-        # 0755 by default, and the first copy kept the volume's modes; this
-        # keeps the database (password hashes, 2FA secret, notification
-        # tokens) from every other account.
-        StateDirectoryMode = "0700";
-        Restart = "always";
-        RestartSec = 5;
-        # The container's ceiling, kept.
-        MemoryMax = "512M";
-        # Node's JIT writes code it then runs; upstream's module says the same.
-        MemoryDenyWriteExecute = false;
-        # os.networkInterfaces() lists interfaces over netlink.
-        RestrictAddressFamilies = config.infra.hardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-      }
-    );
-
     services.kuma-check = {
       description = "Probe the public status page and report to healthchecks.io";
       serviceConfig = {
