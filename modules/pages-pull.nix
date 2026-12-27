@@ -54,10 +54,10 @@
 }:
 
 let
-  inherit (config.infra) domain pagesVolume;
+  inherit (config.infra) domain;
 
   fqdn = "git.${domain}";
-  pagesRoot = "/var/lib/docker/volumes/${pagesVolume}/_data";
+  pagesRoot = "/var/lib/pages";
 
   # The one repo whose pages are built on GitHub, and where it is served.
   githubRepo = "1Git2Clone/vps";
@@ -73,13 +73,8 @@ in
     serviceConfig = {
       Type = "oneshot";
 
-      # STILL ROOT, AND THE REASON IS THE DESTINATION, NOT THE WORK. The tree
-      # lands in /var/lib/docker/volumes/<vol>/_data, and /var/lib/docker is
-      # 0710 root:root — a non-root user cannot even traverse it. The only way
-      # to drop this User= is to stop using a docker volume for pages and hand
-      # caddy a plain bind-mounted directory instead, which is a volume
-      # migration, not an edit. Adding this user to the `docker` group is NOT
-      # the alternative: that group is root-equivalent by design.
+      # ponytail: still root; /var/lib/pages is root-owned from the docker days.
+      # A DynamicUser= needs a chown of it first.
       User = "root";
 
       # So root is bounded instead. This unit parses a ZIP fetched over the
@@ -87,15 +82,11 @@ in
       # CONTENT meets a parser, and the mitigation that matters is that a win
       # there reaches nothing worth having. Under these settings a compromised
       # unzip can write to the pages volume and its own PrivateTmp and nothing
-      # else — not /var/lib/sops-nix, not /etc, not /home, not the docker
-      # socket, with no way to gain a capability back.
+      # else — not /var/lib/sops-nix, not /etc, not /home, with no way to gain a capability back.
       PrivateTmp = true;
       ProtectSystem = "strict";
-      # /var/lib/docker/volumes, not the volume's own _data path: this is
-      # resolved at unit start and the _data directory does not exist until
-      # docker first creates the volume, which would fail the unit on a fresh
-      # box. The parent exists whenever docker does.
-      ReadWritePaths = [ "/var/lib/docker/volumes" ];
+      StateDirectory = "pages";
+      StateDirectoryMode = "0755";
       ProtectHome = true;
       NoNewPrivileges = true;
       PrivateDevices = true;
