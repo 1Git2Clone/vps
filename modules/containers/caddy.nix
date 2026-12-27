@@ -195,9 +195,9 @@ let
   # Per-IP zones, plus two shared ones (downloads, anonymous tool traffic):
   #
   #   * SITE-WIDE — a flood brake. `rateLimit` overrides the numbers. Exempt:
-  #     private ranges (every docker bridge, so kuma's probes and anything
-  #     hairpinning through a bridge gateway), this host's own public address
-  #     (renovate and pages-pull reach git.<domain> through it) and the CI
+  #     private ranges (every docker bridge, so anything hairpinning through
+  #     a bridge gateway), this host's own public address (kuma's probes,
+  #     renovate and pages-pull reach every name through it) and the CI
   #     runners (already confined to runnerApiPaths below, and a limit there
   #     only breaks CI). None of those is an attacker, and throttling them is
   #     a self-inflicted outage.
@@ -260,15 +260,14 @@ let
   #     this listener (modules/firewall.nix), so caddy sees the real 100.x,
   #     over IPv4 and IPv6 alike.
   #
-  #   * KUMA, identified by its client certificate. NOT by address: kuma is a
-  #     container and reaches this listener from the proxy bridge, so it
-  #     arrives from a 172.18.x address that every other container on that
-  #     bridge shares the range of. An address allow-list for kuma would be
-  #     an allow-list for all of them.
+  #   * KUMA, identified by its client certificate. NOT by address: kuma runs
+  #     on the host and reaches this listener at the public address, which
+  #     every other host process shares. An address allow-list for kuma would
+  #     be an allow-list for all of them.
   #
-  #   * ANYONE ELSE — aborted, the connection closed with no response. That
-  #     includes searxng, forgejo and navidrome, which share the proxy bridge
-  #     and which the firewall's input rule still lets reach this port.
+  #   * ANYONE ELSE — aborted, the connection closed with no response. No
+  #     container can reach this port since kuma left Docker; the firewall
+  #     rule that let the proxy bridge in went with it.
   #
   # KUMA GETS A HEALTH CHECK AND NOTHING ELSE, so its key opens nothing worth
   # stealing: GET/HEAD only, credentials stripped, every path rewritten to the
@@ -1074,6 +1073,16 @@ let
         ""
         "${lib.concatMapStringsSep ", " (s: "http://${s.host}:${toString tailnetHttpPort}") tailnetSites} {"
         "\tredir https://{host}{uri}"
+        "}"
+        # A NAME WITH NO SITE IS AN ERROR, not caddy's default empty 200. Kuma
+        # only sees status codes here, so a removed or misspelled name stayed
+        # green (dozzle's monitor, 2026-12-27, after dozzle was gone). A
+        # host-less address sorts after every named site on the port; a name
+        # the certificate does not cover still fails the handshake first.
+        ""
+        "https://:${toString tailnetHttpsPort} {"
+        "\ttls ${certDir}/fullchain.pem ${certDir}/key.pem"
+        "\trespond 421"
         "}"
       ]
     )

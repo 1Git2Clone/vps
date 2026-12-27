@@ -114,25 +114,18 @@ which stops every container. A wrong value here costs one failed container
 start and a rollback; pinning it costs a full container restart on every deploy
 that touches the line.
 
-The one bridge-to-host rule left for the proxy network is kuma's: it monitors
-the tailnet vhosts at `https://<name>:8443` from the proxy bridge.
+No bridge-to-host rule is left for the proxy network. The last one let the
+bridge reach caddy's tailnet listener on 8443, for kuma's tailnet monitors;
+kuma runs on the host since 2026-12-27 and reaches that listener at the public
+address over loopback, so the rule went with it. Until earlier that day it also
+admitted 3000 (grafana) and 8384 (syncthing's GUI), for caddy while it was a
+container, so **no container can reach any of the three** now.
 
-```nft
-iifname "br-*" ip saddr != { 172.30.0.0/24, 172.31.0.0/24 } tcp dport 8443
-```
-
-Until 2026-12-27 the same rule also admitted 3000 (grafana) and 8384
-(syncthing's GUI), because caddy, a container then, reached both from the
-bridge. caddy reaches them on loopback now, so **no container can reach either**.
-The bot's and the worlds' subnets are subtracted because they run code from
-strangers: the bot ships arbitrary text to a third-party model, and the worlds
-run mods off Modrinth. The rest of the proxy bridge is still admitted to 8443,
-where caddy aborts any peer that is neither a tailnet address nor kuma's client
-certificate.
-
-The rule is **IPv4-only** (`ip saddr`). That is free while docker's bridges
-here carry no IPv6, but turning on docker IPv6 would need an `ip6 saddr !=`
-sibling or kuma's tailnet monitors go dark over v6.
+On 8443 caddy serves a tailnet peer normally, gives kuma's client certificate
+a status code and nothing else, and aborts everyone else. A name with no site
+there answers **421**, not caddy's default empty 200: kuma reads only the
+status code on that listener, so a removed or misspelled name stayed green
+(dozzle's monitor, 2026-12-27).
 
 ## Caddy runs on the host
 
@@ -164,7 +157,8 @@ another service's uid and root are refused by that rule (its counter), and a
 port outside the table is untouched.
 
 Containers still reach each other over the shared proxy bridge. Each one gets
-that isolation as it moves off Docker.
+that isolation as it moves off Docker: caddy, anubis, oauth2-proxy and kuma
+have so far.
 
 ## Tailscale
 

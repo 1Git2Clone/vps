@@ -1,7 +1,19 @@
 # ==============================================================================
 # Uptime Kuma — status page
 # ==============================================================================
-# Reached only through caddy. It publishes no port. The public status page is
+# A NATIVE HOST SERVICE since 2026-12-27, its own user, the
+# shared sandbox (modules/hardening.nix). It listens on 127.0.0.1 only
+# (`infra.loopbackPorts.kuma`), a port the firewall lets caddy's uid alone
+# open. Its monitors leave like any host process: public names resolve to this
+# host's public address, and the tailnet vhosts are probed at
+# https://<name>:8443 with its client certificate (`tailnetCidr` in
+# modules/containers/caddy.nix), since that address is not a tailnet one.
+#
+# The --add-host pin for smtp.<domain> went with the container: it existed
+# because Docker's embedded DNS shadowed that name with the mailserver's
+# bridge address. The host resolver has no such entry.
+#
+# Reached only through caddy. The public status page is
 # status.<domain>. The admin dashboard and login are tailnet-only: caddy
 # closes /socket.io/ on the public listener and opens it on the tailnet copy
 # of the same name (see the status sites in modules/containers/caddy.nix).
@@ -9,7 +21,7 @@
 # NOTE ON THE ADMIN ACCOUNT: uptime-kuma has no environment variable or config
 # file that seeds it — the first visitor to the fresh instance is prompted to
 # create the account, and after that the setup route is closed. So unlike
-# grafana and dozzle there is nothing to put in sops here; create the account
+# grafana there is nothing to put in sops here; create the account
 # immediately after the first deploy, before anyone else can.
 #
 # The self-hosted-status-page paradox is that it cannot report the one outage
@@ -23,7 +35,7 @@
 }:
 
 let
-  inherit (config.infra) domain proxyNetwork publicIPv4;
+  inherit (config.infra) domain;
   pingUrlFile = config.sops.secrets.kuma_healthcheck_url.path;
 
   # /api/entry-page rather than the site root: the root answers 302 and only
@@ -48,56 +60,76 @@ let
       esac
     '';
   };
+
+  # ONE-TIME MOVE OFF DOCKER, run as root before every start and a no-op once
+  # kuma.db exists here. The deploy that adds this unit removes docker-kuma,
+  # and switch-to-configuration stops removed units before it starts new ones,
+  # so the copy reads a closed database. It must never start empty: a fresh
+  # kuma hands its admin account to whoever opens the dashboard first.
+  # ponytail: delete when Docker goes; until then it costs one stat.
+  migrateFromDocker = pkgs.writeShellScript "kuma-migrate-from-docker" ''
+    dst=/var/lib/uptime-kuma
+    src=/var/lib/docker/volumes/kuma_data/_data
+    [ -e "$dst/kuma.db" ] && exit 0
+    if [ ! -e "$src/kuma.db" ]; then
+      echo "no kuma.db in $dst or $src; refusing to start an unclaimed kuma" >&2
+      exit 1
+    fi
+    ${pkgs.coreutils}/bin/cp -a "$src/." "$dst/"
+    ${pkgs.coreutils}/bin/chown -R kuma:kuma "$dst"
+  '';
 in
 {
-  virtualisation.oci-containers.containers.kuma = {
-    # Bump with: curl -sS 'https://hub.docker.com/v2/repositories/louislam/uptime-kuma/tags?page_size=20&ordering=last_updated'
-    image = "louislam/uptime-kuma:2.5.11@sha256:7554dba313c84e44fee921ef3b5626ba1c711e412e82815e8c957517026112a9";
-    # Loopback only, for caddy on the host; see infra.loopbackPorts.
-    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.kuma}:3001" ];
-    volumes = [ "kuma_data:/app/data" ];
-    networks = [ proxyNetwork ];
-
-    # The SMTP monitor has to leave the box and come back.
-    #
-    # mailserver.nix sets that container's hostname to smtp.<domain>, which it
-    # must — PTR, HELO and the MX target all have to agree (§4). Docker then
-    # registers that name on the proxy network's embedded DNS, where it
-    # SHADOWS public DNS for every container on the network. kuma is one of
-    # them, so its SMTP check was resolving to a bridge address and testing
-    # the container directly: never the edge firewall, never host nftables,
-    # never the DNAT, never the published port. It would have stayed green
-    # through a firewall change that hid the MX from the entire internet.
-    #
-    # It also produced a four-minute false outage on 2026-09-16. Recreating
-    # the mailserver moved it to a new bridge IP, kuma held the old one, and
-    # docker had meanwhile handed that address to webmail — which listens on
-    # 80, hence ECONNREFUSED rather than a timeout. Real downtime was 16s.
-    #
-    # Pinning the NAME to the public IP fixes both without touching the
-    # monitor: the hostname still matches a certificate SAN, so the monitor
-    # keeps verifying the cert under STARTTLS. Setting the monitor's hostname
-    # to the literal IP instead would have broken exactly that — the cert
-    # carries eight DNS SANs and no IP SAN, so verification would fail and the
-    # only way out would be turning TLS checking off.
-    extraOptions = [ "--add-host=smtp.${domain}:${publicIPv4}" ];
+  users.users.kuma = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.kuma;
+    group = "kuma";
   };
 
-  systemd.services.kuma-check = {
-    description = "Probe the public status page and report to healthchecks.io";
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = lib.getExe kumaCheck;
+  # The upstream module for the package, its environment and `ping` on PATH;
+  # the serviceConfig is ours, so it starts from the shared sandbox like every
+  # other native service rather than from upstream's DynamicUser one.
+  services.uptime-kuma = {
+    enable = true;
+    settings.PORT = toString config.infra.loopbackPorts.kuma;
+  };
+
+  systemd = {
+    services.uptime-kuma.serviceConfig = lib.mkForce (
+      config.infra.hardening
+      // {
+        ExecStartPre = [ "+${migrateFromDocker}" ];
+        ExecStart = "${config.services.uptime-kuma.package}/bin/uptime-kuma-server";
+        User = "kuma";
+        Group = "kuma";
+        StateDirectory = "uptime-kuma";
+        Restart = "always";
+        RestartSec = 5;
+        # The container's ceiling, kept.
+        MemoryMax = "512M";
+        # Node's JIT writes code it then runs; upstream's module says the same.
+        MemoryDenyWriteExecute = false;
+        # os.networkInterfaces() lists interfaces over netlink.
+        RestrictAddressFamilies = config.infra.hardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+      }
+    );
+
+    services.kuma-check = {
+      description = "Probe the public status page and report to healthchecks.io";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = lib.getExe kumaCheck;
+      };
     };
-  };
 
-  systemd.timers.kuma-check = {
-    description = "Probe the public status page every five minutes";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "*:0/5";
-      Persistent = false;
-      RandomizedDelaySec = "30s";
+    timers.kuma-check = {
+      description = "Probe the public status page every five minutes";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*:0/5";
+        Persistent = false;
+        RandomizedDelaySec = "30s";
+      };
     };
   };
 }

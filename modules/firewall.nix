@@ -269,22 +269,6 @@ in
           # and a world that could POST here could start or stop the others.
           iifname "br-*" ip saddr { ${config.infra.mcRouterAddress}, ${config.infra.adminAddress} } tcp dport ${toString config.infra.mcScalerPort} ct state new accept
 
-          # KUMA REACHING CADDY'S TAILNET LISTENER. kuma monitors the tailnet
-          # vhosts at https://<name>:8443 and is a container like any other,
-          # so it arrives from the proxy bridge on input.
-          #
-          # This rule used to admit 3000 (grafana) and 8384 (syncthing's GUI)
-          # too, for caddy while it was a container. caddy runs on the host
-          # now and reaches both on loopback, so no container may reach them.
-          #
-          # NOT narrowed to kuma's address: kuma has none pinned. The residual
-          # (searxng, forgejo, navidrome and the rest on the proxy bridge) is
-          # closed one layer up instead: caddy aborts any peer on this listener
-          # that is neither a tailnet address nor kuma's client certificate
-          # (`tailnetCidr` in containers/caddy.nix). The bot's and the worlds'
-          # subnets are subtracted all the same: they run code from strangers.
-          iifname "br-*" ip saddr != { ${config.infra.botSubnet}, ${config.infra.mcSubnet} } tcp dport ${toString config.infra.tailnetHttpsPort} ct state new accept
-
           # SAMPLED, NOT EVERY PACKET. Junk to a closed port is the cheapest
           # flood there is, and an unlimited log rule turns each packet into a
           # kernel log line and a journald write. 10 a second is plenty to

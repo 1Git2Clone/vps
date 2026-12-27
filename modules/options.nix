@@ -263,7 +263,7 @@
       default = 8443;
       description = ''
         Caddy's SECOND https listener, carrying the vhosts that are meant for
-        the tailnet alone — dozzle, grafana, music, search, syncthing, webmail,
+        the tailnet alone — grafana, music, search, syncthing, webmail,
         and the admin side of status and git. Two places must agree on it: caddy listens on it, and the
         firewall's prerouting chain redirects tailscale0's port 443 to it,
         which is what lets the URL be `https://dozzle.<domain>` with no port

@@ -12,7 +12,7 @@ flowchart TB
     prom --> graf
 
     jctl ~~~ kuma
-    kuma["kuma<br/>proxy net"] --> cad["caddy"] --> status["status.hu-tao.dev"]
+    kuma["kuma<br/>host, loopback"] --> cad["caddy"] --> status["status.hu-tao.dev"]
     check["kuma-check<br/>every 5 min"] -- "probes the PUBLIC page" --> status
     check -- ping --> hc(("healthchecks.io"))
 
@@ -23,8 +23,8 @@ flowchart TB
 tempo, grafana and prometheus use host networking and are kept private by the
 input chain
 ([Network](network.md#input-vs-forward--the-single-most-load-bearing-fact)),
-not by their bind address. kuma publishes no port and is reached only through
-caddy.
+not by their bind address. kuma is a host service on 127.0.0.1, reached only
+through caddy.
 
 ## The self-hosted status page paradox
 

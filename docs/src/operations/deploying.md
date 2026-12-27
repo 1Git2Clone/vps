@@ -203,8 +203,8 @@ curl -sS --http3-only -o /dev/null -w '%{http_code} %{http_version}\n' https://g
 ssh -t -p 2222 hutao@vps 'sudo nft list counter inet nixos-fw loopback_refused'
 ```
 
-Kuma's tailnet monitors reach `https://<name>:8443` from the proxy bridge, so
-they arrive on the input hook and never pass through the tailscale0 rules.
+Kuma runs on the host and reaches `https://<name>:8443` at the public address
+over loopback, so its tailnet monitors never pass through the tailscale0 rules.
 
 The one-time recreation of the `proxy` network for #43 is no longer needed:
 nothing on it is pinned since caddy left, and a fresh machine creates it with
@@ -247,11 +247,12 @@ ssh -t -p 2222 hutao@vps '
   systemctl --failed                   # want: empty
   sudo ls /run/secrets | wc -l         # want: 31
   sudo docker ps --format "{{.Names}} {{.Status}}"
-  for u in caddy forgejo mailserver webmail kuma navidrome searxng pages-hook mc-router \
+  for u in forgejo mailserver webmail navidrome searxng pages-hook mc-router \
            grafana tempo serenity-bot-0 serenity-redis; do
     echo "$u restarts=$(systemctl show -p NRestarts --value docker-$u)"
   done
-  systemctl is-active postgresql pgbouncer serenity-bot-image minecraft-scaler'
+  systemctl is-active caddy anubis oauth2-proxy uptime-kuma postgresql pgbouncer \
+    serenity-bot-image minecraft-scaler'
 ```
 
 Non-zero `NRestarts` means a crashloop that `systemctl is-active` will happily

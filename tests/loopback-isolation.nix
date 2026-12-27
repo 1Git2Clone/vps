@@ -14,7 +14,10 @@
 # and the REAL anubis and oauth2-proxy units under the shared sandbox
 # (modules/hardening.nix), and asserts from every side:
 #
-#   * both native services start and answer caddy's uid;
+#   * the native services (anubis, oauth2-proxy, kuma) start and answer
+#     caddy's uid;
+#   * kuma's first start copies its database out of the docker volume and
+#     owns it;
 #   * oauth2-proxy's uid reaches forgejo's port (its token exchange) and
 #     nothing else in the table;
 #   * any other uid, and root, is refused BY THE RULE (its counter);
@@ -22,6 +25,7 @@
 #     says.
 #
 # sops is stubbed: oauth2-proxy reads its env file from a fixed path here.
+# The kuma volume is seeded with the package's template kuma.db.
 #
 # HAND-RUN, NOT IN CI (needs /dev/kvm): nix build .#checks.x86_64-linux.loopback-isolation -L
 { nixpkgs, system }:
@@ -44,6 +48,7 @@ let
           oauth2_proxy_cookie_secret = "test";
         };
         templates."oauth2-proxy.env".path = "/etc/oauth2-proxy.env";
+        secrets.kuma_healthcheck_url.path = "/dev/null";
       };
     };
 in
@@ -72,7 +77,14 @@ pkgs.testers.runNixOSTest {
         ../modules/firewall.nix
         ../modules/containers/anubis.nix
         ../modules/containers/oauth2-proxy.nix
+        ../modules/containers/kuma.nix
       ];
+
+      # What the docker volume held: kuma's migration copies it on first start.
+      systemd.tmpfiles.rules = [
+        "C /var/lib/docker/volumes/kuma_data/_data/kuma.db 0644 root root - ${config.services.uptime-kuma.package}/lib/node_modules/uptime-kuma/db/kuma.db"
+      ];
+      virtualisation.memorySize = 2048;
 
       users.users = {
         caddy = {
@@ -100,15 +112,11 @@ pkgs.testers.runNixOSTest {
         OAUTH2_PROXY_COOKIE_SECRET=${lib.concatStrings (lib.replicate 32 "x")}
       '';
 
-      # Stand-ins for two backends still in containers, at their real ports.
+      # A stand-in for a backend still in a container, at its real port.
       systemd.services = {
         forgejo-stub = {
           wantedBy = [ "multi-user.target" ];
           serviceConfig.ExecStart = listen p.forgejo "forgejo-ok";
-        };
-        kuma-stub = {
-          wantedBy = [ "multi-user.target" ];
-          serviceConfig.ExecStart = listen p.kuma "kuma-ok";
         };
         unrelated = {
           wantedBy = [ "multi-user.target" ];
@@ -128,10 +136,10 @@ pkgs.testers.runNixOSTest {
     in
     ''
       host.wait_for_unit("nftables.service")
-      for u in ["forgejo-stub", "kuma-stub", "unrelated", "anubis", "oauth2-proxy"]:
+      for u in ["forgejo-stub", "unrelated", "anubis", "oauth2-proxy", "uptime-kuma"]:
           host.wait_for_unit(f"{u}.service")
       for port in ["${forgejo}", "${kuma}", "${anubis}", "${oauth}", "19999"]:
-          host.wait_until_succeeds(f"ss -ltn | grep -q '127.0.0.1:{port} '")
+          host.wait_until_succeeds(f"ss -ltn | grep -q '127.0.0.1:{port} '", timeout=180)
 
       def refused():
           out = host.succeed("nft list counter inet nixos-fw loopback_refused")
@@ -147,16 +155,21 @@ pkgs.testers.runNixOSTest {
           ).strip()
 
       with subtest("the native services run inside the sandbox"):
-          for u in ["anubis", "oauth2-proxy"]:
+          for u, account in [("anubis", "anubis"), ("oauth2-proxy", "oauth2-proxy"), ("uptime-kuma", "kuma")]:
               user = host.succeed(f"systemctl show -P User {u}").strip()
-              assert user == u, f"{u} runs as {user!r}"
+              assert user == account, f"{u} runs as {user!r}"
               assert host.succeed(f"systemctl show -P ProtectSystem {u}").strip() == "strict"
               assert host.succeed(f"systemctl show -P NoNewPrivileges {u}").strip() == "yes"
               caps = host.succeed(f"grep CapEff /proc/$(systemctl show -P MainPID {u})/status").split()[1]
               assert int(caps, 16) == 0, f"{u} holds capabilities {caps}"
 
-      with subtest("caddy's uid reaches both native services and a container backend"):
+      with subtest("kuma took its database from the docker volume"):
+          owner = host.succeed("stat -c %U /var/lib/uptime-kuma/kuma.db").strip()
+          assert owner == "kuma", f"kuma.db is owned by {owner!r}"
+
+      with subtest("caddy's uid reaches the native services and a container backend"):
           assert http("caddy", "${oauth}", "/ping") == "200"
+          assert http("caddy", "${kuma}", "/api/entry-page") == "200"
           code = http("caddy", "${anubis}", "/")
           assert code != "000", "anubis did not answer"
           assert "forgejo-ok" in host.succeed(connect("caddy", "${forgejo}"))
@@ -168,7 +181,7 @@ pkgs.testers.runNixOSTest {
           assert refused() > before, "refused, but not by loopback_refused"
 
       with subtest("another service's uid is refused by the loopback rule"):
-          for port in ["${forgejo}", "${anubis}", "${oauth}"]:
+          for port in ["${forgejo}", "${anubis}", "${oauth}", "${kuma}"]:
               before = refused()
               host.fail(connect("svc-other", port))
               assert refused() > before, f"{port}: refused, but not by loopback_refused"

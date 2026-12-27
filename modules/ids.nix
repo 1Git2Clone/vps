@@ -87,6 +87,8 @@ in
       anubis = 5;
       oauth2-proxy = 6;
       searxng = 7;
+      # Owns /var/lib/uptime-kuma, its database.
+      kuma = 8;
     };
 
     infra.serviceId = ids;
