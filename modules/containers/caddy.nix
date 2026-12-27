@@ -282,7 +282,11 @@ let
       # through it. kuma's own limiter (20 a minute) is then the only layer,
       # and one bad line there is a brute-force hole. Not exposing the socket
       # at all is the layer that cannot be one line away from failing.
-      blockedPaths = [ "/socket.io/*" ];
+      # /metrics takes kuma's admin password over basic auth: guessable.
+      blockedPaths = [
+        "/socket.io/*"
+        "/metrics"
+      ];
     }
     {
       host = "pages.${domain}";
@@ -361,6 +365,12 @@ let
       upstream = "127.0.0.1:${toString loopbackPorts.navidrome}";
       tailnet = true;
       healthPath = "/ping";
+      # Subsonic's password (p) or md5(password+salt) (t, s) ride every query.
+      logRedactQuery = [
+        "p"
+        "t"
+        "s"
+      ];
 
       # Subsonic clients authenticate on EVERY /rest/ call and a library sync
       # is thousands of them, so the site-wide brake sits high. The Subsonic
@@ -584,7 +594,24 @@ let
           # audit (2026-10-21) could only tell users from scanners by user
           # agent. To the journal (`journalctl -u caddy`), JSON, with
           # Authorization and Cookie redacted by caddy's default.
-          "\tlog"
+        ]
+        ++ (
+          if site ? logRedactQuery then
+            [
+              "\tlog {"
+              "\t\tformat filter {"
+              "\t\t\trequest>uri query {"
+            ]
+            ++ map (k: "\t\t\t\tdelete ${k}") site.logRedactQuery
+            ++ [
+              "\t\t\t}"
+              "\t\t}"
+              "\t}"
+            ]
+          else
+            [ "\tlog" ]
+        )
+        ++ [
           # Caddy is the only source of client-identity headers. It overwrites
           # X-Forwarded-For itself; these it would pass through from the client,
           # and upstreams that trust caddy believe them: forgejo's proxy

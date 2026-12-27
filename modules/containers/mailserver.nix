@@ -77,6 +77,12 @@ in
   };
 
   services.postfix.settings.main.virtual_alias_maps = lib.mkAfter [ "pcre:${catchAll}" ];
+  # No permit_mynetworks: "the box" includes every service and container. Local
+  # sendmail goes through pickup, not smtpd, so it is unaffected.
+  services.postfix.settings.main.smtpd_relay_restrictions = lib.mkForce [
+    "permit_sasl_authenticated"
+    "reject_unauth_destination"
+  ];
 
   virtualisation.oci-containers.containers = {
     webmail = {

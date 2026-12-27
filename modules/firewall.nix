@@ -21,7 +21,7 @@ let
         clients = config.infra.loopbackClients.${name} or [ "caddy" ];
         uids = lib.concatMapStringsSep ", " (c: toString config.users.users.${c}.uid) clients;
       in
-      "meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst ${toString port} meta skuid != { ${uids} } counter name loopback_refused reject with tcp reset"
+      "meta l4proto tcp ct state new fib daddr type local ct original proto-dst ${toString port} meta skuid != { ${uids} } counter name loopback_refused reject with tcp reset"
     ) config.infra.loopbackPorts
   );
 in
@@ -171,7 +171,9 @@ in
 
 
           # 443 also carries lego's ACME calls and the tailscale DERP fallback.
-          tcp dport { 25, 53, 80, 443 } ct state new accept
+          tcp dport { 53, 80, 443 } ct state new accept
+          # Only postfix delivers mail; anything else on port 25 is spam from our IP.
+          tcp dport 25 meta skuid ${toString config.users.users.postfix.uid} ct state new accept
 
           # 67 is the DHCP client renewing its lease.
           udp dport { 53, 67, 123, 443, 3478, 41641 } ct state new accept

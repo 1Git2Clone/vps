@@ -200,8 +200,8 @@ in
     # IP; this says which device that is, its Tailscale owner, and its public
     # address (or relay). As a file the page reads, every 30s, rather than
     # Tailscale's socket in the container: the socket could reconfigure the
-    # box's networking, and the page needs four fields. Root writes it 0644
-    # into the page's 0700 directory, so only the page reads it.
+    # box's networking, and the page needs four fields. Runs as the page's own
+    # user: root writing into an admin-owned directory could be symlinked.
     timers.admin-tailnet-snapshot = {
       wantedBy = [ "timers.target" ];
       timerConfig = {
@@ -219,7 +219,12 @@ in
           config.services.tailscale.package
           pkgs.jq
         ];
-        serviceConfig.Type = "oneshot";
+        serviceConfig = config.infra.hardening // {
+          Type = "oneshot";
+          User = "admin";
+          Group = "admin";
+          ReadWritePaths = [ triggerDir ];
+        };
         script = ''
           tailscale status --json | jq '. as $s
             | [$s.Self, ($s.Peer // {} | .[])]

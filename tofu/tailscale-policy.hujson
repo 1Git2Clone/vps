@@ -227,15 +227,12 @@
 	// an access rule, all of it is load-bearing, and the resource overwrites
 	// the whole document — so anything omitted here is deleted on apply.
 	//
-	//   funnel   the stock grant. Removing it disables Tailscale Funnel
-	//            tailnet-wide.
 	//   mullvad  THIS ATTRIBUTE IS THE MULLVAD EXIT-NODE GATE. These four
 	//            addresses are devices with the integration enabled; drop one
 	//            and that machine loses its Mullvad exit nodes, with nothing in
 	//            the apply output saying so. Targets are raw tailnet addresses
 	//            rather than names because that is how the console wrote them.
 	"nodeAttrs": [
-		{"target": ["autogroup:member"], "attr": ["funnel"]},
 		{"target": ["100.111.243.14"], "attr": ["mullvad"]},
 		{"target": ["100.95.190.17"], "attr": ["mullvad"]},
 		{"target": ["100.95.57.88"], "attr": ["mullvad"]},
