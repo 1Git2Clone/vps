@@ -87,9 +87,6 @@ pkgs.testers.runNixOSTest {
 
       # What the docker volume held: kuma's migration copies it on first start.
       systemd.tmpfiles.rules = [
-        "C /var/lib/docker/volumes/kuma_data/_data/kuma.db 0644 root root - ${config.services.uptime-kuma.package}/lib/node_modules/uptime-kuma/db/kuma.db"
-        # An empty file is an empty SQLite database; navidrome migrates it.
-        "f /var/lib/docker/volumes/navidrome_data/_data/navidrome.db 0644 root root -"
         # The library as syncthing leaves it: in a 0700 home, files 0644.
         "d /home/hutao 0700 hutao users -"
         "d /home/hutao/syncthing/Music 0755 hutao users -"
@@ -170,7 +167,7 @@ pkgs.testers.runNixOSTest {
           ).strip()
 
       with subtest("the native services run inside the sandbox"):
-          for u, account in [("anubis", "anubis"), ("oauth2-proxy", "oauth2-proxy"), ("uptime-kuma", "kuma"), ("navidrome", "navidrome")]:
+          for u, account in [("anubis", "anubis"), ("oauth2-proxy", "oauth2-proxy"), ("uptime-kuma", "uptime-kuma"), ("navidrome", "navidrome")]:
               user = host.succeed(f"systemctl show -P User {u}").strip()
               assert user == account, f"{u} runs as {user!r}"
               assert host.succeed(f"systemctl show -P ProtectSystem {u}").strip() == "strict"
@@ -195,7 +192,7 @@ pkgs.testers.runNixOSTest {
               " && chown hutao:users /home/hutao/syncthing/Music/track.txt"
               " && chmod 0644 /home/hutao/syncthing/Music/track.txt"
           )
-          out = host.succeed(f"nsenter -t {pid} -m -S {uid} -G {uid} cat /var/lib/navidrome/music/track.txt")
+          out = host.succeed(f"nsenter -t {pid} -m -S {uid} -G {uid} cat /home/hutao/syncthing/Music/track.txt")
           assert out.strip() == "ok", out
 
       with subtest("caddy's uid reaches the native services and a container backend"):

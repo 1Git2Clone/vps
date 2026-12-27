@@ -87,9 +87,7 @@ in
       anubis = 5;
       oauth2-proxy = 6;
       searxng = 7;
-      # Owns /var/lib/uptime-kuma, its database.
-      kuma = 8;
-      navidrome = 9;
+      # 8 (kuma) and 9 (navidrome): retired, upstream modules own their users.
     };
 
     infra.serviceId = ids;
