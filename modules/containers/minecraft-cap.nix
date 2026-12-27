@@ -74,6 +74,8 @@ let
     parser.add_argument("port", type=int)
     parser.add_argument("worlds", nargs="+")
     parser.add_argument("--always-on", nargs="*", default=[])
+    # mc-router's backend is the world's loopback address; the admin page sends the name.
+    parser.add_argument("--backends", type=json.loads, default={})
     args = parser.parse_args()
 
 
@@ -87,7 +89,8 @@ let
                 action = req["action"]
                 # mc-router sends the backend from its own MAPPING, so this is
                 # one of our container names, never anything a player typed.
-                world = req["backend"].rsplit(":", 1)[0]
+                backend = req["backend"]
+                world = args.backends.get(backend) or backend.rsplit(":", 1)[0]
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400)
             if action not in ("up", "down"):
@@ -170,6 +173,7 @@ in
           serviceConfig = {
             ExecStart =
               "${scaler} 127.0.0.1 ${toString config.infra.loopbackPorts.minecraft-scaler} ${lib.escapeShellArgs cfg.worlds}"
+              + " --backends ${lib.escapeShellArg (builtins.toJSON (lib.genAttrs' cfg.worlds (w: lib.nameValuePair "127.0.0.1:${toString config.infra.loopbackPorts."${w}-game"}" w)))}"
               + lib.optionalString (
                 cfg.alwaysOnWorlds != [ ]
               ) " --always-on ${lib.escapeShellArgs cfg.alwaysOnWorlds}";
