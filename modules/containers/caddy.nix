@@ -534,6 +534,10 @@ let
         "\t# Certificates come from security.acme on the host."
         "\t# See the `tls` directive on each site below."
         "\tadmin off"
+        # Default is to wait forever for open streams (Forgejo's /user/events,
+        # websockets) on stop, with the listeners already closed: every restart
+        # was a 90s outage until systemd's SIGKILL.
+        "\tgrace_period 5s"
         # Public sites only; tailnet sites bind the tailnet address instead.
         "\tdefault_bind ${publicIPv4}"
       ]
@@ -967,6 +971,7 @@ in
         ExecStart = "${caddyWithRateLimit}/bin/caddy run --config ${caddyfile} --adapter caddyfile";
         Restart = "always";
         RestartSec = 5;
+        TimeoutStopSec = 15; # past grace_period, well under the 90s default
 
         User = "caddy";
         Group = "caddy";
