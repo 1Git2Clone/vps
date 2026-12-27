@@ -52,7 +52,7 @@ in
     description = "Sync upstream main and tags into the Forgejo mirrors";
     after = [
       "network-online.target"
-      "docker-forgejo.service"
+      "forgejo.service"
     ];
     wants = [ "network-online.target" ];
 

@@ -98,12 +98,10 @@ let
   # since nothing runs at its ceiling at once. A container that OOM-loops
   # in normal use means raise its number here.
   memoryLimits = {
-    forgejo = "2g";
     grafana = "2g";
     mailserver = "1g";
     admin = "64m";
     mc-router = "128m";
-    pages-hook = "128m";
     searxng = "512m";
     serenity-bot-0 = "2g";
     serenity-redis = "256m";
