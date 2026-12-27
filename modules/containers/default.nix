@@ -99,10 +99,8 @@ let
   # in normal use means raise its number here.
   memoryLimits = {
     mc-router = "128m";
-    searxng = "512m";
     serenity-bot-0 = "2g";
     serenity-redis = "256m";
-    sillytavern = "1g";
     webmail = "512m";
   };
 
