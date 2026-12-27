@@ -1,6 +1,6 @@
 # Tempo: services.tempo. OTLP on 127.0.0.1:4317/4318 for the bot, queries on
 # 127.0.0.1:3200 for grafana.
-{ config, lib, ... }:
+{ config, ... }:
 {
   users.users.tempo = {
     isSystemUser = true;
@@ -8,7 +8,7 @@
     group = "tempo";
   };
   systemd.services.tempo.serviceConfig = {
-    DynamicUser = lib.mkForce false;
+    # DynamicUser stays on for its sandbox; it picks up the static user by name.
     User = "tempo";
     Group = "tempo";
   };

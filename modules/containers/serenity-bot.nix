@@ -84,6 +84,7 @@ in
       ExecStart = "${bot}/bin/serenity-discord-bot";
       EnvironmentFile = config.sops.templates."serenity-bot.env".path;
       WorkingDirectory = workDir;
+      DynamicUser = true; # sandbox; the static user below supplies the fixed uid
       User = "serenity-bot";
       Group = "serenity-bot";
       SupplementaryGroups = [ "redis-serenity" ];

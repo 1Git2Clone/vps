@@ -64,7 +64,7 @@ in
     group = "uptime-kuma";
   };
   systemd.services.uptime-kuma.serviceConfig = {
-    DynamicUser = lib.mkForce false;
+    # DynamicUser stays on for its sandbox; it picks up the static user by name.
     User = "uptime-kuma";
     Group = "uptime-kuma";
   };
