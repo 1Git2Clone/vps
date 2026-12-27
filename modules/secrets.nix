@@ -201,6 +201,10 @@
       email_dkim_private_key = {
         key = "email/dkim_private_key";
       };
+      # The mailbox's login, as a crypt hash (the {SHA512-CRYPT} prefix kept).
+      email_ivan_password_hash = {
+        key = "email/ivan_password_hash";
+      };
       # Roundcube encrypts the logged-in user's password into its session with
       # this. The image GENERATES A RANDOM ONE when the variable is unset, so it
       # changes every time the container is recreated — i.e. on every deploy —

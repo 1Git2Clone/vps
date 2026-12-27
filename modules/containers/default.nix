@@ -98,7 +98,6 @@ let
   # since nothing runs at its ceiling at once. A container that OOM-loops
   # in normal use means raise its number here.
   memoryLimits = {
-    mailserver = "1g";
     admin = "64m";
     mc-router = "128m";
     searxng = "512m";

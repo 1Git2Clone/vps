@@ -58,6 +58,7 @@ in
       "/var/lib/navidrome"
       "/var/lib/forgejo"
       "/var/lib/grafana"
+      "/var/vmail"
       "/var/backup/postgresql"
       "/var/lib/image-archive"
       # Horizon was removed on 2026-12-08. Its data is kept, on disk and here.

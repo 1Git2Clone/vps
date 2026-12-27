@@ -1,6 +1,10 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    simple-nixos-mailserver = {
+      url = "gitlab:simple-nixos-mailserver/nixos-mailserver/nixos-26.05";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -84,6 +88,7 @@
             ./disk-config.nix
             disko.nixosModules.disko
             sops-nix.nixosModules.sops
+            inputs.simple-nixos-mailserver.nixosModules.default
             # The packs' options go through mcopts; see packs/mrpack.nix.
             { _module.args.mcopts = mcopts.packages.${system}.default; }
             {
