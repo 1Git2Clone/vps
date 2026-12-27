@@ -35,7 +35,7 @@
 let
   cfg = config.minecraftCap;
   systemctl = "${config.systemd.package}/bin/systemctl";
-  unit = world: "docker-${world}.service";
+  unit = world: "podman-${world}.service";
 
   guard =
     world:
@@ -102,7 +102,7 @@ let
             if world not in args.worlds:
                 return self.reply(400)
 
-            unit = f"docker-{world}.service"
+            unit = f"podman-{world}.service"
             if action == "down":
                 # A world saves for up to 300s on the way down; mc-router's
                 # request times out long before that.
@@ -126,7 +126,7 @@ in
   options.minecraftCap = {
     worlds = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      description = "Container names of the worlds the cap covers. Each is the unit docker-<name>.service.";
+      description = "Container names of the worlds the cap covers. Each is the unit podman-<name>.service.";
     };
 
     maxRunning = lib.mkOption {
@@ -162,19 +162,16 @@ in
     ];
     systemd.services =
       lib.listToAttrs (
-        map (w: lib.nameValuePair "docker-${w}" { serviceConfig.ExecCondition = "${guard w}"; }) cfg.worlds
+        map (w: lib.nameValuePair "podman-${w}" { serviceConfig.ExecCondition = "${guard w}"; }) cfg.worlds
       )
       // {
         minecraft-scaler = {
           description = "Start and stop Minecraft worlds for mc-router";
           wantedBy = [ "multi-user.target" ];
-          # It binds the gateway address, which exists once the network does.
-          after = [ "docker-network-${config.infra.mcNetwork}.service" ];
-          requires = [ "docker-network-${config.infra.mcNetwork}.service" ];
 
           serviceConfig = {
             ExecStart =
-              "${scaler} ${config.infra.mcGateway} ${toString config.infra.mcScalerPort} ${lib.escapeShellArgs cfg.worlds}"
+              "${scaler} 127.0.0.1 ${toString config.infra.loopbackPorts.minecraft-scaler} ${lib.escapeShellArgs cfg.worlds}"
               + lib.optionalString (
                 cfg.alwaysOnWorlds != [ ]
               ) " --always-on ${lib.escapeShellArgs cfg.alwaysOnWorlds}";
@@ -204,13 +201,9 @@ in
               "AF_UNIX"
               "AF_INET"
             ];
-            # The firewall already admits only mc-router and the admin page; this
-            # holds even if that rule is ever broadened.
+            # Only mc-router and the admin page may connect: infra.loopbackClients.
             IPAddressDeny = "any";
-            IPAddressAllow = [
-              config.infra.mcRouterAddress
-              config.infra.adminAddress
-            ];
+            IPAddressAllow = "localhost";
           };
         };
       };

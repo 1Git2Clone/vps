@@ -16,11 +16,11 @@
 # purpose — world 2's mods are built for 1.21.1:
 #
 #   world       pack   MC        hostnames                RCON (loopback)   volume
-#   minecraft   mc1    26.3      minecraft. mc. bare IP   25575             minecraft_data
-#   minecraft2  mc2    1.21.1    mc2.                     25576             minecraft2_data
-#   minecraft3  mc3    26.2      mc3.                     25577             minecraft3_data
-#   minecraft4  mc4    26.3      mc4.                     25578             minecraft4_data
-#   minecraft5  mc5    26.3      mc5.                     25579             minecraft5_data
+#   minecraft   mc1    26.3      minecraft. mc. bare IP   25575             /var/lib/minecraft/minecraft
+#   minecraft2  mc2    1.21.1    mc2.                     25576             /var/lib/minecraft/minecraft2
+#   minecraft3  mc3    26.2      mc3.                     25577             /var/lib/minecraft/minecraft3
+#   minecraft4  mc4    26.3      mc4.                     25578             /var/lib/minecraft/minecraft4
+#   minecraft5  mc5    26.3      mc5.                     25579             /var/lib/minecraft/minecraft5
 #
 # WHAT A WORLD RUNS IS ITS PACK, packs/<pack>, not a list here. Each is pinned
 # to exact Modrinth versions, and the .mrpack built from it is mounted into the
@@ -46,8 +46,6 @@
 }:
 
 let
-  inherit (config.infra) mcNetwork;
-
   packs = import ../../packs {
     inherit (pkgs) callPackage;
     inherit mcopts;
@@ -92,7 +90,6 @@ let
       name,
       image,
       pack,
-      rconPort,
       maxMemory,
       motd,
       # The world folder in /data. Unset is itzg's "world". A new name starts a
@@ -169,20 +166,27 @@ let
       // lib.optionalAttrs (configFiles != { }) { SYNC_SKIP_NEWER_IN_DESTINATION = "false"; }
       // {
         PATCH_DEFINITIONS = "/patches.json";
+        # Container root is the minecraft user; files stay owned by it.
+        UID = "0";
+        GID = "0";
       };
 
       environmentFiles = [ config.sops.templates."${name}.env".path ];
 
       # Woken by minecraft-scaler, not by boot: an idle world costs nothing.
       autoStart = false;
-      networks = [ mcNetwork ];
+      podman.user = "minecraft";
 
       # RCON on loopback only. It is an unauthenticated-by-design remote
       # console once you have the password, so it never leaves the host.
-      ports = [ "127.0.0.1:${toString rconPort}:25575" ];
+      # RCON first: the admin page reads it from here. Game port for mc-router.
+      ports = [
+        "127.0.0.1:${toString config.infra.loopbackPorts."${name}-rcon"}:25575"
+        "127.0.0.1:${toString config.infra.loopbackPorts."${name}-game"}:25565"
+      ];
 
       volumes = [
-        "${name}_data:/data"
+        "/var/lib/minecraft/${name}:/data"
         # itzg only takes a local pack whose name ends in .mrpack, which the
         # pack's store name does.
         "${pack}:/modpack/${pack.name}:ro"
@@ -209,6 +213,7 @@ in
     map (
       w:
       lib.nameValuePair "${w}.env" {
+        owner = "minecraft";
         content = ''
           RCON_PASSWORD=${config.sops.placeholder."${w}_rcon_password"}
         ''
@@ -226,9 +231,8 @@ in
       # about what runs. The digest is the image the world is currently on,
       # read off the box — a rebuild or a re-pull can no longer swap the JRE
       # under a live world without the swap appearing here as a diff.
-      image = "itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
+      image = "docker.io/itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
       pack = packs.mc1;
-      rconPort = 25575;
       # 5G, down from 6G: past ~5G the JVM spends more on collecting a bigger
       # heap than the extra room buys, and the box needs the leeway more.
       maxMemory = "5G";
@@ -271,9 +275,8 @@ in
       # was built for is the classic modded-server crash. Digest-pinned for
       # the same reason as world 1, and it matters more here: a rolling tag
       # could move this world onto a newer JDK point release.
-      image = "itzg/minecraft-server:java21@sha256:50bdc4b0746c48456d8e737a017786a94c02295b14a8f0f4cb02592a0388cc09";
+      image = "docker.io/itzg/minecraft-server:java21@sha256:50bdc4b0746c48456d8e737a017786a94c02295b14a8f0f4cb02592a0388cc09";
       pack = packs.mc2;
-      rconPort = 25576;
       maxMemory = "4G";
       motd = "A Second Place for Gemstones to Chill";
     };
@@ -283,9 +286,8 @@ in
     minecraft3 = world {
       name = "minecraft3";
       # java25, the same digest as world 1: 26.x targets Java 25.
-      image = "itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
+      image = "docker.io/itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
       pack = packs.mc3;
-      rconPort = 25577;
       maxMemory = "4G";
       motd = "A Third Place for Gemstones to Chill";
       # Reset on 2026-10-29, when Wilder Wild, Naturalist and Streams
@@ -316,9 +318,8 @@ in
     # what it leaves out, and why, is in docs/src/minecraft/worlds/mc4.md.
     minecraft4 = world {
       name = "minecraft4";
-      image = "itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
+      image = "docker.io/itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
       pack = packs.mc4;
-      rconPort = 25578;
       maxMemory = "4G";
       motd = "A Fourth Place for Gemstones to Chill";
     };
@@ -328,17 +329,16 @@ in
     # one of those mods supports. See docs/src/minecraft/worlds/mc5.md.
     minecraft5 = world {
       name = "minecraft5";
-      image = "itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
+      image = "docker.io/itzg/minecraft-server:java25@sha256:d209013e65134d9c6aa0c962e81ddf1214efa733a4eec81d5d079b1b49c0a598";
       pack = packs.mc5;
-      rconPort = 25579;
       maxMemory = "4G";
       motd = "A Fifth Place for Gemstones to Chill";
     };
   };
 
   # The module's default is 120s, which would have systemd kill the unit while
-  # docker is still politely waiting out the 300s above.
-  systemd.services = lib.genAttrs (map (w: "docker-${w}") worlds) (_: {
+  # podman is still waiting out the 300s above.
+  systemd.services = lib.genAttrs (map (w: "podman-${w}") worlds) (_: {
     serviceConfig.TimeoutStopSec = lib.mkForce 360;
   });
 }

@@ -89,9 +89,12 @@ let
     in
     {
       host = lib.head parts;
-      container = lib.head (lib.splitString ":" (lib.last parts));
+      container = portToWorld.${lib.last (lib.splitString ":" (lib.last parts))};
     }
-  ) (lib.splitString "," containers.mc-router.environment.MAPPING);
+  ) (lib.splitString "," config.systemd.services.mc-router.environment.MAPPING);
+  portToWorld = lib.listToAttrs (
+    map (w: lib.nameValuePair (toString config.infra.loopbackPorts."${w}-game") w) worlds
+  );
 
   worldInfo =
     w:
@@ -267,7 +270,7 @@ in
         environment = {
           WORLDS = builtins.toJSON (map worldInfo worlds);
           LISTEN = "127.0.0.1:${toString config.infra.loopbackPorts.admin}";
-          SCALER_URL = "http://${config.infra.mcGateway}:${toString config.infra.mcScalerPort}/scale";
+          SCALER_URL = "http://127.0.0.1:${toString config.infra.loopbackPorts.minecraft-scaler}/scale";
           TRIGGER_FILE = "${triggerDir}/reload-allowlist";
           PGHOST = "/run/postgresql";
           PGDATABASE = db;
@@ -306,7 +309,7 @@ in
         description = "Restart mc-router to re-read the worlds' whitelists";
         serviceConfig = {
           Type = "oneshot";
-          ExecStart = "${config.systemd.package}/bin/systemctl restart docker-mc-router.service";
+          ExecStart = "${config.systemd.package}/bin/systemctl restart mc-router.service";
         };
       };
     };

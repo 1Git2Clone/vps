@@ -8,6 +8,15 @@
 # runtime instead. See modules/secrets.nix.
 { lib, ... }:
 
+let
+  worlds = [
+    "minecraft"
+    "minecraft2"
+    "minecraft3"
+    "minecraft4"
+    "minecraft5"
+  ];
+in
 {
   options.infra = {
     domain = lib.mkOption {
@@ -141,60 +150,6 @@
       '';
     };
 
-    proxyNetwork = lib.mkOption {
-      type = lib.types.str;
-      default = "proxy";
-      description = ''
-        Docker network shared by the containers caddy reverse-proxies, which
-        reach each other on it by container name (anubis and oauth2-proxy to
-        forgejo, for instance). caddy itself left it on 2026-12-27 and runs on
-        the host; it reaches these containers through `loopbackPorts`.
-      '';
-    };
-
-    proxySubnet = lib.mkOption {
-      type = lib.types.str;
-      default = "172.18.0.0/16";
-      description = ''
-        Subnet pinned onto `proxyNetwork` at creation, back when caddy had a
-        fixed `--ip` on it (#43), which docker only accepts on a network
-        created with `--subnet`. The value is the one docker's address pool had already given
-        the network, so the docker-range trust settings (`172.16.0.0/12` in
-        forgejo, webmail and both fail2bans) still cover it.
-
-        PINNING IT MEANT RECREATING THE NETWORK. The network unit in
-        modules/containers/default.nix only creates a missing network, so an
-        existing one keeps its old settings. The one-time migration is in
-        docs/src/operations/deploying.md.
-      '';
-    };
-
-    proxyGateway = lib.mkOption {
-      type = lib.types.str;
-      default = "172.18.0.1";
-      description = ''
-        The host's address on `proxyNetwork`, and so the address host-side
-        traffic arrives from: caddy's requests through a 127.0.0.1-published
-        port reach the container from here. admin, oauth2-proxy and
-        SillyTavern trust exactly this address as their proxy. Passed to
-        `--gateway` explicitly, the same as `botGateway`: with `proxyIpRange` set, docker
-        can take the gateway from that range instead of the start of the
-        subnet, and 172.18.0.1 is the address the logs and docs already name.
-        MUST be inside `proxySubnet` and outside `proxyIpRange`.
-      '';
-    };
-
-    proxyIpRange = lib.mkOption {
-      type = lib.types.str;
-      default = "172.18.128.0/17";
-      description = ''
-        The part of `proxySubnet` docker hands out to containers that do not
-        ask for an address. Everything below it, 172.18.0.0-172.18.127.255, is
-        free for pinned addresses. Nothing on this network is pinned since caddy
-        left it; the range stays so the network needs no recreation.
-      '';
-    };
-
     loopbackPorts = lib.mkOption {
       type = lib.types.attrsOf lib.types.port;
       default = {
@@ -210,6 +165,19 @@
         navidrome = 4533;
         # Forgejo's pages webhook; not proxied by caddy (see loopbackClients).
         pages-hook = 9000;
+        # Minecraft: the worlds' game and RCON ports (rootless podman via
+        # pasta) and minecraft-scaler.
+        minecraft-scaler = 25580;
+        minecraft-rcon = 25575;
+        minecraft2-rcon = 25576;
+        minecraft3-rcon = 25577;
+        minecraft4-rcon = 25578;
+        minecraft5-rcon = 25579;
+        minecraft-game = 25585;
+        minecraft2-game = 25586;
+        minecraft3-game = 25587;
+        minecraft4-game = 25588;
+        minecraft5-game = 25589;
       };
       description = ''
         The host's 127.0.0.1 port for each container caddy proxies to. caddy
@@ -238,7 +206,13 @@
         ];
         # The pages webhook's one sender. caddy has no site for it.
         pages-hook = [ "forgejo" ];
-      };
+        minecraft-scaler = [
+          "mc-router"
+          "admin"
+        ];
+      }
+      // lib.genAttrs (map (w: "${w}-game") worlds) (_: [ "mc-router" ])
+      // lib.genAttrs (map (w: "${w}-rcon") worlds) (_: [ "admin" ]);
       description = ''
         Which service accounts may open each `loopbackPorts` port, by name
         in `infra.serviceId`. A port not listed here is caddy's alone. The
@@ -307,148 +281,6 @@
         firewall redirects 22 here, from outside (prerouting) and from this
         host itself (nat output), so the server needs no capability to bind a
         low port. The host's own sshd is on 2222, tailnet only.
-      '';
-    };
-
-    botNetwork = lib.mkOption {
-      type = lib.types.str;
-      default = "botnet";
-      description = ''
-        Docker network for the discord bot and the redis it caches in. Separate
-        from `proxyNetwork` because the bot serves nothing and has no business
-        being reachable from caddy — it is an outbound gateway client.
-      '';
-    };
-
-    botSubnet = lib.mkOption {
-      type = lib.types.str;
-      default = "172.30.0.0/24";
-      description = ''
-        Subnet pinned onto `botNetwork` at creation, rather than left to
-        docker's address pool. Two things depend on it being fixed: the
-        firewall's input rule names it as a source, and `botGateway` is a
-        literal that would go stale if docker were free to renumber the bridge.
-      '';
-    };
-
-    botGateway = lib.mkOption {
-      type = lib.types.str;
-      default = "172.30.0.1";
-      description = ''
-        The host's address on `botNetwork`, i.e. how a container on it reaches
-        services in the host's own network namespace — postgres via pgbouncer,
-        and tempo's OTLP receiver.
-
-        MUST be the first usable address of `botSubnet`. It is passed to
-        `docker network create --gateway` explicitly rather than relying on
-        docker picking the first address, so the two can only disagree if this
-        pair is edited inconsistently.
-      '';
-    };
-
-    mcNetwork = lib.mkOption {
-      type = lib.types.str;
-      default = "mc";
-      description = ''
-        Docker network for mc-router and the Minecraft worlds behind it. The
-        worlds publish nothing to the internet: mc-router owns 25565 and
-        reaches each world by container name on this network.
-      '';
-    };
-
-    mcSubnet = lib.mkOption {
-      type = lib.types.str;
-      default = "172.31.0.0/24";
-      description = ''
-        Subnet pinned onto `mcNetwork`, for the same reason as `botSubnet`:
-        the firewall names addresses on it. The worlds run third-party mods,
-        so this network gets no host access beyond mc-router's one rule.
-      '';
-    };
-
-    mcGateway = lib.mkOption {
-      type = lib.types.str;
-      default = "172.31.0.1";
-      description = ''
-        The host's address on `mcNetwork`, where minecraft-scaler listens for
-        mc-router's scale webhook. MUST be the first usable address of
-        `mcSubnet`.
-      '';
-    };
-
-    mcIpRange = lib.mkOption {
-      type = lib.types.str;
-      default = "172.31.0.128/25";
-      description = ''
-        Where docker hands out `mcNetwork` addresses to containers that do
-        not ask for one, i.e. the worlds. It must exclude `mcRouterAddress`,
-        or whichever world starts before mc-router can take that address,
-        which both stops mc-router starting and lets that world reach
-        minecraft-scaler. Learned on the first deploy, 2026-10-22.
-      '';
-    };
-
-    mcRouterAddress = lib.mkOption {
-      type = lib.types.str;
-      default = "172.31.0.2";
-      description = ''
-        mc-router's fixed address on `mcNetwork`. Pinned because it is one
-        of the two sources allowed to reach minecraft-scaler (with
-        `adminAddress`), in both the firewall and the scaler's own
-        IPAddressAllow.
-      '';
-    };
-
-    adminAddress = lib.mkOption {
-      type = lib.types.str;
-      default = "172.31.0.3";
-      description = ''
-        The admin page's fixed address on `mcNetwork`, outside `mcIpRange`
-        for the same reason as `mcRouterAddress`. It is the only other source
-        the firewall and minecraft-scaler admit: its Minecraft section wakes
-        and sleeps worlds the way mc-router does. See
-        modules/containers/admin.nix.
-      '';
-    };
-
-    mcScalerPort = lib.mkOption {
-      type = lib.types.port;
-      default = 25580;
-      description = ''
-        minecraft-scaler's port on `mcGateway`. Private by its absence from
-        the public allow-lists, like grafana's 3000.
-      '';
-    };
-
-    dockerBridgeGateway = lib.mkOption {
-      type = lib.types.str;
-      default = "172.17.0.1";
-      description = ''
-        The host's address on docker's DEFAULT bridge, and the one address a
-        job container can reach the host at whichever per-job network it was
-        created on, back when this box ran the Actions runner in a container:
-        `container.network` was "", so that network differed every run and its
-        own gateway could not be named ahead of time.
-
-        That runner is gone and so is the Actions cache proxy it published
-        here. What still needs this is CADDY, for the two tailnet vhosts whose backends are in the
-        HOST's network namespace rather than on the proxy network: grafana:3000
-        and syncthing's GUI:8384. A container on any bridge reaches a local
-        address of the host by routing through its own gateway, so this works
-        from the proxy network as well.
-
-        OBSERVED, not enforced. `ip -4 -br addr show docker0` reports
-        172.17.0.1/16 on this host, which is docker's built-in default.
-
-        Deliberately NOT pinned with the daemon's `bip` setting, even though
-        pinning is what `botSubnet`/`botGateway` do for a network this repo
-        creates itself. `bip` is daemon config, so setting it restarts
-        docker.service, which stops EVERY container — and the Actions runner
-        comes back before caddy does, cannot reach https://git.''${domain}/ to
-        declare itself, and exits 1. That is what took generation 54 down; see
-        the revert of #9. A wrong value here costs one failed container start
-        and a rollback. Pinning it costs a full container restart on the box,
-        every deploy that touches this line.
       '';
     };
 

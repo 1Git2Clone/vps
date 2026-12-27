@@ -196,7 +196,7 @@ in
 
           # See `conn_per_source`. Container-to-host traffic arrives on a
           # bridge and is matched by its own rules further down, never here.
-          iifname != "docker0" iifname != "br-*" meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
+          meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
 
           # The SSH tarpit (modules/tarpit.nix): endlessh-go, not an sshd.
           # 2222 is here because publicly it IS the tarpit; the real sshd
@@ -256,29 +256,6 @@ in
           # HTTP/3, caddy's 443/udp.
           udp dport 443 ct state new accept
 
-          # THE DISCORD BOT REACHING THE HOST. Input, not forward: a container
-          # talking to a service in the host's own netns is addressing the host
-          # itself, so it arrives at this hook rather than being forwarded.
-          #
-          # 6432 is pgbouncer (postgres itself never leaves the unix socket and
-          # loopback) and 4317 is tempo's OTLP receiver. Both bind 0.0.0.0 and
-          # are kept private by their ABSENCE from the public lists above — this
-          # rule is what makes them reachable from the bot's network alone.
-          #
-          # Without it the failure is the half-broken shape this file warns
-          # about twice over: postgres healthy, pgbouncer healthy, systemctl
-          # clean, and the bot unable to connect. Check with:
-          #   journalctl -k | grep DROP_in | grep -oE 'DPT=(6432|4317)'
-          iifname "br-*" ip saddr ${config.infra.botSubnet} tcp dport {
-            4317,
-            6432
-          } ct state new accept
-
-          # MC-ROUTER AND THE ADMIN PAGE CALLING minecraft-scaler, the same
-          # input-hook shape as the bot's rule. Their own addresses only, not
-          # mcSubnet: the worlds share that network and run third-party mods,
-          # and a world that could POST here could start or stop the others.
-          iifname "br-*" ip saddr { ${config.infra.mcRouterAddress}, ${config.infra.adminAddress} } tcp dport ${toString config.infra.mcScalerPort} ct state new accept
 
           # SAMPLED, NOT EVERY PACKET. Junk to a closed port is the cheapest
           # flood there is, and an unlimited log rule turns each packet into a
@@ -319,19 +296,6 @@ in
           ct state { established, related } accept
           oifname tailscale0 accept
 
-          # The host talking to its OWN containers. Docker's userland proxy
-          # accepts a published port on the host and then opens a SECOND,
-          # host-originated connection to the container across the bridge —
-          # which leaves through this chain, not forward.
-          #
-          # This is the other half of the bug that made forgejo's ssh look
-          # dead: the client's SYN reached the proxy fine, then the proxy's
-          # onward connection to the container on port 22 was dropped here, so
-          # the TCP handshake completed and the banner never arrived
-          # ("timed out during banner exchange"). 443 and 25 worked only
-          # because they happen to be in the list below; 993, 465, 587 and
-          # 25565 were silently broken the same way.
-          oifname { "docker0", "br-*" } accept
 
           # 443 also carries lego's ACME calls and the tailscale DERP fallback.
           tcp dport { 25, 53, 80, 443, 7844 } ct state new accept
@@ -374,11 +338,6 @@ in
 
           ct state { established, related } accept
 
-          # Container egress, and container-to-container across the proxy
-          # network. Traffic arriving from the internet has iifname eth0 and is
-          # NOT matched by these, so they cannot open a published port.
-          iifname "docker0" accept
-          iifname "br-*" accept
 
           # The tailnet reaches every published port: dozzle on 8080 is
           # tailnet-only precisely because it is absent from the list below.
@@ -390,21 +349,6 @@ in
           # are counted here; the ones its userland proxy carries, in input.
           meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
 
-          # From anywhere else, the published container ports that are meant
-          # to be public. DNAT has already happened, but these services all map
-          # host port to the same container port, so the destination port
-          # still reads true. 80 and 443 are not here: caddy is a host service,
-          # so they arrive on input.
-          #   25    smtp          465  smtps
-          #   587   submission    993  imaps
-          #   25565 mc-router, in front of every minecraft world
-          tcp dport {
-            25,
-            465,
-            587,
-            993,
-            25565
-          } ct state new accept
 
           limit rate 10/second burst 50 packets log prefix "DROP_fwd: "
           counter drop
@@ -416,10 +360,8 @@ in
     {
       assertion = !config.networking.nftables.flushRuleset;
       message = ''
-        networking.nftables.flushRuleset must stay false. The flush wipes the
-        tables docker owns, and docker only rebuilds them when dockerd starts —
-        running containers survive, and the NEXT container start fails with
-        "iptables: No chain/target/match by that name". See the comment above.
+        networking.nftables.flushRuleset must stay false: the flush also
+        wipes the tables tailscale owns.
       '';
     }
   ];

@@ -11,8 +11,8 @@ let
   # Always-on worlds are outside the Fabric cap, but share the quiescent
   # backup window.
   backupWorlds = worlds ++ config.minecraftCap.alwaysOnWorlds;
-  worldVolumes = map (w: "/var/lib/docker/volumes/${w}_data") backupWorlds;
-  worldUnits = lib.escapeShellArgs (map (w: "docker-${w}.service") backupWorlds);
+  worldVolumes = map (w: "/var/lib/minecraft/${w}") backupWorlds;
+  worldUnits = lib.escapeShellArgs (map (w: "podman-${w}.service") backupWorlds);
 in
 
 {
@@ -28,11 +28,6 @@ in
     passwordFile = config.sops.secrets.backups_restic_password.path;
     environmentFile = config.sops.templates."restic-b2.env".path;
 
-    # Every service's data is a named docker volume, so this one path covers
-    # all of them — including a service added later, which is the point. A
-    # backup that has to be told about each new service is a backup that
-    # eventually stops covering one.
-    #
     # The second path is the same trick for databases. postgres runs on the host
     # (modules/postgres.nix), so its data is NOT under docker/volumes and would
     # have silently fallen out of this backup. services.postgresqlBackup writes
@@ -44,14 +39,9 @@ in
     # fires in 00:00-01:00. postgresqlBackup therefore runs at 23:15, BEFORE it.
     # Moving that past midnight would have restic archive a dump up to 23 hours
     # stale every night while both units report success.
-    # The third path is modules/image-archive.nix: a `docker save` of every
-    # pullable image, refreshed at 23:30 so it lands here the same night. It is
-    # the answer to forgejo 16.0.2, whose tag still resolved while the bytes
-    # behind it were gone — see the comment in that module. Restic dedupes it
-    # against yesterday's copy, so an unchanged image costs nothing after the
-    # first snapshot.
     paths = [
-      "/var/lib/docker/volumes"
+      "/var/lib/webmail/db"
+      "/var/lib/webmail/config"
       # Native services' state, as each leaves Docker.
       # A DynamicUser's state; /var/lib/uptime-kuma is only a symlink.
       "/var/lib/private/uptime-kuma"
@@ -62,7 +52,6 @@ in
       "/var/lib/admin"
       "/var/vmail"
       "/var/backup/postgresql"
-      "/var/lib/image-archive"
       # Horizon was removed on 2026-12-08. Its data is kept, on disk and here.
       "/var/lib/horizon"
     ];

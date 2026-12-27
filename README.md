@@ -45,7 +45,6 @@ nothing to remember to run.
 │   ├── security.nix      # auditd rules
 │   ├── postgres.nix      # host postgres + pgbouncer, pg_dumpall backups
 │   ├── backups.nix       # restic → B2, daily + weekly quiescent minecraft
-│   ├── image-archive.nix # docker save every image; restore one when a pull fails
 │   ├── syncthing.nix     # tailnet-only, /home/hutao/syncthing
 │   ├── tarpit.nix        # endlessh-go on 222/2022/22222, and its prometheus
 │   ├── pages-pull.nix    # fetches published artifacts into the pages volume
