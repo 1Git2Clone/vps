@@ -64,6 +64,8 @@ in
 
   virtualisation.oci-containers.containers.searxng = {
     image = "searxng/searxng:2026.9.12-d4f00d15d@sha256:1f3720f59a0361592dc942e4be50e0ebb63c112d915883fcb78a011995fffb47";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.searxng}:8080" ];
 
     environmentFiles = [ config.sops.templates."searxng.env".path ];
 

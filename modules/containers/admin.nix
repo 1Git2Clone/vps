@@ -172,6 +172,8 @@ in
 
   virtualisation.oci-containers.containers.admin = {
     image = "admin:${image.imageTag}";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.admin}:8080" ];
     imageFile = image;
 
     environment = {
@@ -189,7 +191,7 @@ in
       TAILNET_FILE = "/trigger/tailnet.json";
       ORG = config.infra.adminOrg;
       ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
-      TRUSTED_PROXY = config.infra.caddyIPv4;
+      TRUSTED_PROXY = config.infra.proxyGateway;
       FORGEJO_URL = "https://git.${config.infra.domain}";
       # Display names and avatars, from public profiles: no token. Straight
       # over the proxy bridge, as oauth2-proxy does, not through caddy and

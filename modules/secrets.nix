@@ -45,9 +45,6 @@
       cloudflare_api_token = {
         key = "cloudflare/api_token";
       };
-      cloudflare_tunnel_token = {
-        key = "cloudflare/tunnel_token";
-      };
 
       # === Syncthing ===
       # The PLAINTEXT GUI password. The nixos module bcrypts it at runtime with
@@ -59,14 +56,6 @@
       syncthing_gui_password = {
         key = "syncthing/gui_password";
         owner = "hutao";
-      };
-
-      # === Dozzle ===
-      dozzle_admin_user = {
-        key = "dozzle/admin_user";
-      };
-      dozzle_admin_password_hash = {
-        key = "dozzle/admin_password_hash";
       };
 
       # === Forgejo ===

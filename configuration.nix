@@ -2,6 +2,7 @@
   imports = [
     ./modules/options.nix
     ./modules/ids.nix
+    ./modules/hardening.nix
     ./modules/secrets.nix
     ./modules/services.nix
     ./modules/boot.nix

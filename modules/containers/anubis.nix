@@ -1,7 +1,10 @@
 # ==============================================================================
 # Anubis — proof-of-work gate in front of the public sites
 # ==============================================================================
-# Publishes no port. Caddy asks it about every request to a public site (see
+# A NATIVE HOST SERVICE since 2026-12-27, its own user, the shared sandbox
+# (modules/hardening.nix). It listens on 127.0.0.1 only
+# (`infra.loopbackPorts.anubis`), a port the firewall lets caddy's uid alone
+# open. Caddy asks it about every request to a public site (see
 # `forward_auth` in modules/containers/caddy.nix) and serves its challenge page
 # at /.within.website/ on each of them.
 #
@@ -21,7 +24,7 @@
 { config, pkgs, ... }:
 
 let
-  inherit (config.infra) domain proxyNetwork;
+  inherit (config.infra) domain;
 
   # The stock policy, plus two changes.
   #
@@ -92,39 +95,40 @@ let
       DENY: 403
   '';
 
-  # nixpkgs' build rather than the upstream image, like caddy: the version
-  # moves with the flake and there is no digest to keep up with.
-  image = pkgs.dockerTools.buildLayeredImage {
-    name = "anubis";
-    tag = pkgs.anubis.version;
-    config.Entrypoint = [ "${pkgs.anubis}/bin/anubis" ];
-  };
 in
 {
-  virtualisation.oci-containers.containers.anubis = {
-    image = "anubis:${pkgs.anubis.version}";
-    imageFile = image;
+  users.users.anubis = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.anubis;
+    group = "anubis";
+  };
 
-    # Joined so caddy can resolve `anubis`. Anubis itself talks to nothing.
-    networks = [ proxyNetwork ];
+  systemd.services.anubis = {
+    description = "Anubis, the proof-of-work gate in front of the public sites";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "caddy.service" ];
 
     environment = {
-      BIND = ":8923";
+      BIND = "127.0.0.1:${toString config.infra.loopbackPorts.anubis}";
       TARGET = " ";
-      POLICY_FNAME = "/etc/anubis/policy.yaml";
+      POLICY_FNAME = "${policy}";
       # Only ever bounce a passed challenge back to one of our own names.
       REDIRECT_DOMAINS = "*.${domain}";
+      # Its metrics listener defaults to :9090, which is prometheus on this
+      # host. A socket in its runtime directory instead: no port at all.
+      METRICS_BIND_NETWORK = "unix";
+      METRICS_BIND = "/run/anubis/metrics.sock";
     };
 
-    volumes = [ "${policy}:/etc/anubis/policy.yaml:ro" ];
-
-    # Holds nothing on disk (the default store is in memory), so it needs no
-    # writable path and no identity of its own.
-    extraOptions = [
-      "--user=65534:65534"
-      "--read-only"
-      "--security-opt=no-new-privileges:true"
-      "--cap-drop=ALL"
-    ];
+    # Holds nothing on disk (the default store is in memory).
+    serviceConfig = config.infra.hardening // {
+      ExecStart = "${pkgs.anubis}/bin/anubis";
+      User = "anubis";
+      Group = "anubis";
+      RuntimeDirectory = "anubis";
+      Restart = "always";
+      RestartSec = 5;
+      MemoryMax = "512M";
+    };
   };
 }

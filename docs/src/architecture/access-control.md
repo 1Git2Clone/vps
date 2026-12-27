@@ -3,17 +3,16 @@
 Every service has exactly one gate, and they differ by what the service itself
 supports.
 
-| Service        | Gate                                                                                                                                               |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| grafana        | real login from sops; anonymous-Admin off, sign-up off                                                                                             |
-| dozzle         | bcrypt hash from sops, in a `users.yml` copied to a stable path                                                                                    |
-| minecraft RCON | password from sops, loopback only; one password per world (25575-25577). `minecraft-scaler` has no password: only mc-router's address reaches it   |
-| serenity bot   | discord token + AI key + db password, all sops                                                                                                     |
-| **kuma**       | **no seeding mechanism** — the first visitor creates the admin account and the route then closes. Create it immediately after the first deploy.    |
-| admin          | members of the Forgejo org `infra.adminOrg`; each one's role is their highest team there. Holds every world's RCON password                        |
-| syncthing      | GUI password from sops via `guiPasswordFile`, declared rather than inherited                                                                       |
-| pages-hook     | HMAC of the Forgejo system webhook; the secret is in sops and must match the hook's Secret field                                                   |
-| **searxng**    | **no accounts at all** — behind the shared Forgejo sign-in; only `forgejoLoginEverywhere` users, as no site list is set                            |
+| Service        | Gate                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| grafana        | real login from sops; anonymous-Admin off, sign-up off                                                                                           |
+| minecraft RCON | password from sops, loopback only; one password per world (25575-25577). `minecraft-scaler` has no password: only mc-router's address reaches it |
+| serenity bot   | discord token + AI key + db password, all sops                                                                                                   |
+| **kuma**       | **no seeding mechanism** — the first visitor creates the admin account and the route then closes. Create it immediately after the first deploy.  |
+| admin          | members of the Forgejo org `infra.adminOrg`; each one's role is their highest team there. Holds every world's RCON password                      |
+| syncthing      | GUI password from sops via `guiPasswordFile`, declared rather than inherited                                                                     |
+| pages-hook     | HMAC of the Forgejo system webhook; the secret is in sops and must match the hook's Secret field                                                 |
+| **searxng**    | **no accounts at all** — behind the shared Forgejo sign-in; only `forgejoLoginEverywhere` users, as no site list is set                          |
 
 ## Site administration is tailnet-only
 
@@ -190,16 +189,17 @@ challenge and each deny with the client address.
 ## Client addresses
 
 Every upstream's TCP peer is caddy, so the real client address exists in one
-place: **caddy's access log**, `journalctl -u docker-caddy`, one JSON line per
+place: **caddy's access log**, `journalctl -u caddy`, one JSON line per
 request on every site, Authorization and Cookie redacted. Start an audit there.
 
 Caddy is also the only source of client-identity headers. It overwrites
 `X-Forwarded-For` and strips `X-Real-IP`, `True-Client-IP` and `Remote-User`
 on every site, so an upstream that trusts caddy cannot be handed an identity by
 the client. Two upstreams do trust it, both for the docker range `172.16.0.0/12`.
-Caddy's proxy-network address is pinned now (#43, `infra.caddyIPv4`,
-172.18.0.2), so both could trust that one address instead; they have not been
-narrowed yet:
+caddy runs on the host since 2026-12-27 and its requests reach a container from
+the proxy network's gateway, `172.18.0.1` (`infra.proxyGateway`), which is
+the one address admin, oauth2-proxy and SillyTavern trust; these two have not
+been narrowed to it yet:
 
 - **forgejo** — `REVERSE_PROXY_TRUSTED_PROXIES`, address only.
 - **webmail** — Apache `mod_remoteip`, so the access log and Roundcube's

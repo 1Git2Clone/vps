@@ -37,6 +37,20 @@ let
   runnerSshRules = lib.concatMapStringsSep "\n    " (
     addr: "ip daddr ${addr} tcp dport 22 ct state new accept"
   ) (lib.attrValues config.infra.runnerIPv4s);
+
+  # One rule per loopback port (infra.loopbackPorts): only the uids in
+  # infra.loopbackClients may open it, caddy's alone by default. Same
+  # indentation technique as runnerSshRules above.
+  loopbackRules = lib.concatStringsSep "\n          " (
+    lib.mapAttrsToList (
+      name: port:
+      let
+        clients = config.infra.loopbackClients.${name} or [ "caddy" ];
+        uids = lib.concatMapStringsSep ", " (c: toString config.infra.serviceId.${c}) clients;
+      in
+      "meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst ${toString port} meta skuid != { ${uids} } counter name loopback_refused reject with tcp reset"
+    ) config.infra.loopbackPorts
+  );
 in
 
 {
@@ -113,6 +127,9 @@ in
         # Spoofed SYN floods are the conntrack sizing above this ruleset.
         #
         # IPv4 only: the public sites have no AAAA and the host no global v6.
+        # Connections refused by the loopback default-deny in `output`.
+        counter loopback_refused { }
+
         set conn_per_source {
           type ipv4_addr
           flags dynamic
@@ -127,47 +144,31 @@ in
         # `iifname tailscale0 accept` can. Rewriting the port here is what lets
         # the URL stay `https://dozzle.<domain>` with nothing after it.
         #
-        # PRIORITY IS THE LOAD-BEARING PART. Docker's own prerouting chain sits
-        # at dstnat (-100) and has a rule for the published 443 (tcp and udp), so anything
-        # later than that would find the packet already DNAT'd to caddy's PUBLIC
-        # listener and rewrite nothing. -110 runs first, and netfilter NATs a
-        # connection once, so docker's rule then never applies to it.
+        # A PLAIN `redirect`, because caddy is a host service (since
+        # 2026-12-27, see containers/caddy.nix): the packet is delivered to
+        # caddy's own socket with the client's source untouched, IPv4 and IPv6
+        # alike. Until then caddy was a container, and this chain had to DNAT
+        # to its pinned bridge address to dodge docker-proxy (#43). Docker
+        # 29.10 then started rewriting that source to 172.18.0.1 anyway, and
+        # caddy's tailnet check aborted every tailnet request.
         #
-        # DNAT TO CADDY ITSELF, NOT `redirect`. A redirect delivers to the
-        # host, where docker-proxy owns the published port and opens a second
-        # connection to caddy from the bridge gateway, so caddy saw every
-        # tailnet client as 172.18.0.1 (#43). A DNAT to caddy's pinned address
-        # (`infra.caddyIPv4`) is forwarded into the bridge with the client's
-        # own source. The forward chain admits it with `iifname tailscale0
-        # accept`, and docker's own filter admits it because the destination
-        # is a port caddy publishes.
-        #
-        # IPv4 ONLY. The docker networks have no IPv6, so a tailnet client on
-        # IPv6 can only reach caddy through docker-proxy, and keeps the
-        # redirect. Those connections still read 172.18.0.1. The tailnet names
-        # are A records, so that path is only taken by hand.
-        #
-        # The side effect, stated plainly: a tailnet client can no longer reach
-        # the PUBLIC sites through this host's tailnet address. It never could
+        # The side effect, stated plainly: a tailnet client cannot reach the
+        # PUBLIC sites through this host's tailnet address. It never could
         # usefully — those names resolve to the public IP, so that traffic
         # arrives on enp1s0 and never passes through here.
+        #
+        # -110, ahead of docker's dstnat chain, so docker can never claim
+        # these ports first while it still runs here.
         chain prerouting {
           type nat hook prerouting priority -110; policy accept;
 
-          iifname tailscale0 meta nfproto ipv4 tcp dport 443 dnat ip to ${config.infra.caddyIPv4}:${toString config.infra.tailnetHttpsPort}
-          iifname tailscale0 meta nfproto ipv4 tcp dport 80 dnat ip to ${config.infra.caddyIPv4}:${toString config.infra.tailnetHttpPort}
-
-          # HTTP/3 takes the same turn. Without it, a browser holding the
-          # public listener's `Alt-Svc: h3=":443"` sends QUIC to udp 443 at
-          # the tailnet address; docker's dstnat would hand that to caddy's
-          # PUBLIC listener — the copy of git./status. with the admin paths
-          # closed — or, as measured before this line existed, nowhere at all,
-          # and the request hung (Forgejo's webpack chunks failed that way).
-          iifname tailscale0 meta nfproto ipv4 udp dport 443 dnat ip to ${config.infra.caddyIPv4}:${toString config.infra.tailnetHttpsPort}
-
-          iifname tailscale0 meta nfproto ipv6 tcp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
-          iifname tailscale0 meta nfproto ipv6 tcp dport 80 redirect to :${toString config.infra.tailnetHttpPort}
-          iifname tailscale0 meta nfproto ipv6 udp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
+          # HTTP/3 takes the same turn as tcp. Without it, a browser holding
+          # the public listener's `Alt-Svc: h3=":443"` sends QUIC to udp 443
+          # at the tailnet address and lands on the PUBLIC listener — the copy
+          # of git./status. with the admin paths closed.
+          iifname tailscale0 tcp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
+          iifname tailscale0 tcp dport 80 redirect to :${toString config.infra.tailnetHttpPort}
+          iifname tailscale0 udp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
         }
 
         chain input {
@@ -214,8 +215,9 @@ in
           #   nft list chain inet nixos-fw input | grep DROP_in
           #   journalctl -k | grep DROP_in | grep -oE 'DPT=[0-9]+' | sort | uniq -c
           #
-          # This list therefore mirrors the forward chain exactly. Anything
-          # published to the internet must appear in BOTH.
+          # This list therefore mirrors the forward chain, plus 80 and 443,
+          # which caddy, a host service, takes on input alone. Anything a
+          # container publishes to the internet must appear in BOTH.
           #
           # WHAT THIS DOES NOT DO: mask PUBLIC IPv4 client addresses. Measured
           # 2026-09-24 (#30): caddy's per-IP rate limit counted a public
@@ -240,7 +242,7 @@ in
             25565
           } ct state new accept
 
-          # HTTP/3, matching caddy's published 443/udp.
+          # HTTP/3, caddy's 443/udp.
           udp dport 443 ct state new accept
 
           # THE DISCORD BOT REACHING THE HOST. Input, not forward: a container
@@ -267,68 +269,21 @@ in
           # and a world that could POST here could start or stop the others.
           iifname "br-*" ip saddr { ${config.infra.mcRouterAddress}, ${config.infra.adminAddress} } tcp dport ${toString config.infra.mcScalerPort} ct state new accept
 
-          # CADDY REACHING BACK INTO THE HOST, for the two tailnet vhosts whose
-          # backend is not a container on the proxy network: grafana on 3000 and
-          # syncthing's GUI on 8384. The caddy container addresses them at the
-          # host's bridge address, which makes this the input hook — the same
-          # shape as the bot's rule above, and the same failure if it is missing:
-          # every other check passes and the vhost hangs.
+          # KUMA REACHING CADDY'S TAILNET LISTENER. kuma monitors the tailnet
+          # vhosts at https://<name>:8443 and is a container like any other,
+          # so it arrives from the proxy bridge on input.
           #
-          # tailnetHttpsPort is here for kuma, which monitors the tailnet vhosts
-          # at https://<name>:8443 and is a container like any other. Its
-          # packets cannot take the DNAT shortcut — docker's rule for a
-          # published port carries `! -i <bridge>`, and kuma shares the proxy
-          # bridge with caddy — so they arrive here as plain input instead, and
-          # a monitor pointed at the name simply times out.
+          # This rule used to admit 3000 (grafana) and 8384 (syncthing's GUI)
+          # too, for caddy while it was a container. caddy runs on the host
+          # now and reaches both on loopback, so no container may reach them.
           #
-          # NOT narrowed to a POSITIVE source subnet, unlike that rule. It was
-          # written while the proxy network was on docker's address pool, so
-          # `br-*` stayed and the one pinned subnet, botSubnet, was subtracted
-          # instead. The proxy network is pinned now (`infra.proxySubnet`,
-          # #43), so narrowing this rule no longer needs a network
-          # recreation. It just has not been done.
-          #
-          # THE EXCLUSION IS WHY THE RULE ABOVE IS WORTH WRITING. That rule
-          # grants the bot exactly two ports, 4317 and 6432, from exactly
-          # botSubnet. Without the `!=` here, this rule immediately handed the
-          # same bridge three more — the bot and its redis could reach grafana,
-          # syncthing's GUI and caddy's tailnet listener, none of which they
-          # have any business talking to. A narrow grant followed by a broad one
-          # is just the broad one.
-          #
-          # The bot is the right container to subtract first: it is the only one
-          # here whose input is arbitrary text from strangers and which ships
-          # that text to a third-party model, so it is where an RCE would land.
-          # Both services it loses are credential-protected (grafana has a real
-          # admin login with sign-up off; syncthing's GUI has a password), so
-          # this is defence in depth rather than a hole being closed — it just
-          # means a bot compromise has to also be a credential compromise.
-          #
-          # `ip saddr` makes this rule IPv4-ONLY, where the bare version matched
-          # both families. That is not a regression today — docker's bridges
-          # here carry no IPv6 (the daemon's ipv6 support is off, so a container
-          # has no v6 address to source from) — but it is the thing to remember
-          # if that ever changes: turning on docker IPv6 would need an `ip6
-          # saddr != <v6 botSubnet>` sibling, or these three ports go dark over
-          # v6 with every other check passing.
-          #
-          # mcSubnet is subtracted for the same reason: the minecraft worlds run
-          # mods off Modrinth, which is third-party code with the world's
-          # privileges.
-          #
-          # The residual is deliberate and worth naming: searxng, kuma, forgejo
-          # and navidrome share the proxy bridge with caddy and are still
-          # matched. Only caddy has a fixed address on that bridge, so the
-          # narrowest version would admit caddy's address to 3000 and 8384 and
-          # keep 8443 open to the bridge for kuma. For tailnetHttpsPort that
-          # residual is closed one layer up instead: caddy aborts any peer there
+          # NOT narrowed to kuma's address: kuma has none pinned. The residual
+          # (searxng, forgejo, navidrome and the rest on the proxy bridge) is
+          # closed one layer up instead: caddy aborts any peer on this listener
           # that is neither a tailnet address nor kuma's client certificate
-          # (`tailnetCidr` in containers/caddy.nix).
-          iifname "br-*" ip saddr != { ${config.infra.botSubnet}, ${config.infra.mcSubnet} } tcp dport {
-            3000,
-            8384,
-            ${toString config.infra.tailnetHttpsPort}
-          } ct state new accept
+          # (`tailnetCidr` in containers/caddy.nix). The bot's and the worlds'
+          # subnets are subtracted all the same: they run code from strangers.
+          iifname "br-*" ip saddr != { ${config.infra.botSubnet}, ${config.infra.mcSubnet} } tcp dport ${toString config.infra.tailnetHttpsPort} ct state new accept
 
           # SAMPLED, NOT EVERY PACKET. Junk to a closed port is the cheapest
           # flood there is, and an unlimited log rule turns each packet into a
@@ -341,6 +296,21 @@ in
 
         chain output {
           type filter hook output priority filter; policy drop;
+
+          # THE LOOPBACK PORTS ARE CADDY'S ALONE, unless listed. Each backend
+          # caddy proxies to listens on 127.0.0.1 (infra.loopbackPorts), and
+          # only the uids in infra.loopbackClients may open one, caddy's by
+          # default; any other process on the host, root included, gets a
+          # reset. So a compromised
+          # host service cannot walk into forgejo or webmail behind caddy's
+          # back, past Anubis and the sign-in.
+          #
+          # Matched on the ORIGINAL destination: if docker ever DNATs a
+          # loopback connection in its nat output chain, the packet's own
+          # daddr and dport are already the container's by this hook.
+          #
+          # tests/loopback-isolation.nix runs this exact ruleset.
+          ${loopbackRules}
 
           oifname lo accept
           ct state { established, related } accept
@@ -409,8 +379,6 @@ in
 
           # The tailnet reaches every published port: dozzle on 8080 is
           # tailnet-only precisely because it is absent from the list below.
-          # This is also what admits the prerouting DNAT of tailnet 80/443 to
-          # caddy's tailnet listeners (`infra.caddyIPv4`).
           iifname tailscale0 accept
 
           ct state invalid drop
@@ -419,27 +387,23 @@ in
           # are counted here; the ones its userland proxy carries, in input.
           meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
 
-          # From anywhere else, the published ports that are meant to be public.
-          # DNAT has already happened, but these services all map host port to
-          # the same container port, so the destination port still reads true.
+          # From anywhere else, the published container ports that are meant
+          # to be public. DNAT has already happened, but these services all map
+          # host port to the same container port, so the destination port
+          # still reads true. 80 and 443 are not here: caddy is a host service,
+          # so they arrive on input.
           #   22    forgejo ssh
           #   25    smtp          465  smtps
           #   587   submission    993  imaps
-          #   80    http          443  https
           #   25565 mc-router, in front of every minecraft world
           tcp dport {
             22,
             25,
-            80,
-            443,
             465,
             587,
             993,
             25565
           } ct state new accept
-
-          # HTTP/3, which caddy publishes on 443/udp.
-          udp dport 443 ct state new accept
 
           limit rate 10/second burst 50 packets log prefix "DROP_fwd: "
           counter drop

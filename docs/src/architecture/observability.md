@@ -6,13 +6,12 @@ flowchart TB
     tempo --> graf["grafana :3000<br/>tailnet only"]
 
     graf ~~~ cont
-    cont["every container"] -- journald --> doz["dozzle :8080<br/>tailnet"]
-    cont -- journald --> jctl["journalctl"]
+    cont["every service"] -- journald --> jctl["journalctl"]
 
     tarpit["endlessh-go<br/>:222 · :2022 · :2222 · :22222"] -- "metrics :2112" --> prom["prometheus :9090<br/>loopback"]
     prom --> graf
 
-    doz ~~~ kuma
+    jctl ~~~ kuma
     kuma["kuma<br/>proxy net"] --> cad["caddy"] --> status["status.hu-tao.dev"]
     check["kuma-check<br/>every 5 min"] -- "probes the PUBLIC page" --> status
     check -- ping --> hc(("healthchecks.io"))
@@ -88,11 +87,11 @@ takes effect on `tofu apply`.
 
 ## Where to look when something is wrong
 
-| Symptom                    | First place                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------- |
-| a site is down             | `dozzle` at :8080 directly — it is what you open when caddy is the broken part                     |
-| a container will not start | `journalctl -u docker-<name>`                                                                      |
-| a deploy failed            | the deploy output itself; then `journalctl -u <unit>` for the unit it named                        |
-| mail is not delivered      | the issuer check in [TLS, DNS and mail](tls-dns-mail.md#the-cloudflare-tokens), then DMS's own log |
-| a CI job never starts      | `journalctl -u forgejo-runner` **on the runner**, reached with `ssh -J hutao@vps:2222`             |
-| traces are missing         | tempo is on host networking; check the input chain admits the bot's bridge                         |
+| Symptom                    | First place                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| a site is down             | `ssh -p 2222 hutao@vps journalctl -u caddy -n 100`; caddy is a host unit (dozzle is gone, 2026-12-27) |
+| a container will not start | `journalctl -u docker-<name>`                                                                         |
+| a deploy failed            | the deploy output itself; then `journalctl -u <unit>` for the unit it named                           |
+| mail is not delivered      | the issuer check in [TLS, DNS and mail](tls-dns-mail.md#the-cloudflare-tokens), then DMS's own log    |
+| a CI job never starts      | `journalctl -u forgejo-runner` **on the runner**, reached with `ssh -J hutao@vps:2222`                |
+| traces are missing         | tempo is on host networking; check the input chain admits the bot's bridge                            |

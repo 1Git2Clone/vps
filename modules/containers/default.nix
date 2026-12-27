@@ -98,10 +98,6 @@ let
   # since nothing runs at its ceiling at once. A container that OOM-loops
   # in normal use means raise its number here.
   memoryLimits = {
-    anubis = "512m";
-    caddy = "512m";
-    cloudflared = "256m";
-    dozzle = "256m";
     forgejo = "2g";
     grafana = "2g";
     kuma = "512m";
@@ -109,7 +105,6 @@ let
     admin = "64m";
     mc-router = "128m";
     navidrome = "512m";
-    oauth2-proxy = "128m";
     pages-hook = "128m";
     searxng = "512m";
     serenity-bot-0 = "2g";
@@ -129,10 +124,8 @@ let
   # That race fails intermittently at boot, which is the worst shape a bug can
   # take here.
   networks = {
-    # Pinned so caddy can have a fixed address (`infra.caddyIPv4`), which the
-    # firewall DNATs tailnet traffic to. Upstreams are still resolved by name;
-    # caddy is the only container with a pinned address. Pinning it meant
-    # recreating the network by hand once (#43, docs/src/operations/deploying.md).
+    # Pinned since #43, when caddy had a fixed address here. caddy runs on the
+    # host now; `proxyGateway` is still named by the containers that trust it.
     ${config.infra.proxyNetwork} = [
       "--subnet=${config.infra.proxySubnet}"
       "--gateway=${config.infra.proxyGateway}"
@@ -161,8 +154,6 @@ in
   imports = [
     ./anubis.nix
     ./caddy.nix
-    ./cloudflared.nix
-    ./dozzle.nix
     ./forgejo.nix
     ./grafana.nix
     ./kuma.nix

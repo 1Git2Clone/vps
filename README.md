@@ -145,8 +145,8 @@ nothing.
 
 **A bind-mounted sops secret goes stale.** A rendered secret's real path is under
 a generation directory and `path` only symlinks to it; docker resolves the
-symlink at mount time and holds that inode forever. `dozzle-users.service` and
-`mailserver-dkim.service` copy to a stable path first, which is why they exist.
+symlink at mount time and holds that inode forever. `mailserver-dkim.service`
+copies to a stable path first, which is why it exists.
 
 **A sops env file changes without restarting anything.** `sops.templates.<n>.path`
 is a stable path, so rotating a value changes the file's _content_ and nothing

@@ -46,3 +46,4 @@
 - [Migration off Ubuntu](history/migration.md)
 - [Postmortems](history/postmortems/index.md)
   - [2026-09-16 — flake update rollback](history/postmortems/2026-09-16-flake-update-rollback.md)
+  - [2026-12-27 — tailnet vhosts aborted](history/postmortems/2026-12-27-tailnet-vhosts-aborted.md)

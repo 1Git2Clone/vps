@@ -4,7 +4,12 @@
 # SMTP/IMAP are published directly on 25/465/587/993: an MX record has to be
 # reachable at the host, so none of this can sit behind cloudflared. Only the
 # webmail is proxied, at mail.<domain>.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   inherit (config.infra) domain proxyNetwork;
@@ -227,6 +232,15 @@ in
         ENABLE_POP3 = "0";
 
         ENABLE_RSPAMD = "1";
+        # Off. Until 2026-12-27 it was on by DMS's default, and every inbound
+        # mail went from postfix's content_filter (smtp-amavis:[127.0.0.1]:10024)
+        # through amavisd, a Perl daemon that unpacks attachments with
+        # MIME-tools, for no purpose here: SpamAssassin and ClamAV are both
+        # off, and Rspamd does the filtering. A parser of strangers'
+        # attachments that does nothing is attack surface and nothing else.
+        # DMS writes that content_filter only when amavis is on (misc.sh in
+        # v17), and changing this recreates the container, so it is gone.
+        ENABLE_AMAVIS = "0";
         ENABLE_CLAMAV = "0";
         ENABLE_FAIL2BAN = "1";
 
@@ -274,6 +288,8 @@ in
       #
       # Bump with: curl -sS 'https://hub.docker.com/v2/repositories/roundcube/roundcubemail/tags?page_size=20&ordering=last_updated'
       image = "roundcube/roundcubemail:1.7.6-apache@sha256:d23169b8bbb99b5e75adcd502b627d6f29e60833a7053a12e4ff133468c2e5b4";
+      # Loopback only, for caddy on the host; see infra.loopbackPorts.
+      ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.webmail}:80" ];
 
       environment = {
         ROUNDCUBEMAIL_DEFAULT_HOST = "ssl://${hostname}";
