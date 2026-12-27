@@ -86,8 +86,8 @@ in
       # as nobody in their containers). Stateless, so no file carries these yet.
       anubis = 5;
       oauth2-proxy = 6;
-      searxng = 7;
-      # 8 (kuma) and 9 (navidrome): retired, upstream modules own their users.
+      # 7 (searxng), 8 (kuma) and 9 (navidrome): retired, upstream modules own
+      # their users.
       forgejo = 10;
     };
 
@@ -98,7 +98,7 @@ in
     # certificate directory to `caddy` rather than to `acme`.
     #
     # Groups only here. A container's uid needs no host account; a service
-    # that runs natively on the host (caddy, anubis, oauth2-proxy, searxng)
+    # that runs natively on the host (caddy, anubis, oauth2-proxy)
     # declares its user next to its unit, at the uid from this table.
     users.groups = lib.mapAttrs (_: id: { gid = id; }) ids;
 

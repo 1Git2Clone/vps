@@ -58,6 +58,8 @@ in
       "/var/lib/navidrome"
       "/var/lib/forgejo"
       "/var/lib/grafana"
+      "/var/lib/SillyTavern"
+      "/var/lib/admin"
       "/var/vmail"
       "/var/backup/postgresql"
       "/var/lib/image-archive"
