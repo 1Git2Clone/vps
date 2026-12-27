@@ -286,6 +286,7 @@ let
       blockedPaths = [
         "/socket.io/*"
         "/metrics"
+        "/metrics/*"
       ];
     }
     {
