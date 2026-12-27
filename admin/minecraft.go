@@ -26,6 +26,7 @@ type World struct {
 	Fabric    string   `json:"fabric"`    // loader version
 	Memory    string   `json:"memory"`    // max heap
 	MOTD      string   `json:"motd"`
+	RCON      string   `json:"rcon"` // host:port; empty means <container>:25575
 	password  string
 }
 
@@ -243,7 +244,12 @@ func (s *server) sleepAll() {
 	}
 }
 
-func (s *server) addr(wd World) string { return net.JoinHostPort(wd.Container, s.rconPort) }
+func (s *server) addr(wd World) string {
+	if wd.RCON != "" {
+		return wd.RCON
+	}
+	return net.JoinHostPort(wd.Container, s.rconPort)
+}
 
 func (s *server) rcon(wd World, command string, dial time.Duration) (string, error) {
 	c, err := dialRCON(s.addr(wd), wd.password, dial)

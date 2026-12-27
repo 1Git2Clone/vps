@@ -52,23 +52,6 @@
       '';
     };
 
-    pagesVolume = lib.mkOption {
-      type = lib.types.str;
-      default = "pages_data";
-      description = ''
-        Docker volume holding the static sites served at `pages.<domain>`.
-        Named here because two places must agree on it: caddy mounts it
-        read-only, and modules/pages-pull.nix unpacks fetched artifacts into it.
-
-        It was three places while the runner lived on this box — it allowed
-        this as the ONE volume a workflow could mount, and a workflow named it
-        in `jobs.<id>.container.volumes`. A runner on its own box cannot reach
-        it, which is the whole point of the split.
-        Being a docker volume also means restic already backs it up, since
-        `services.restic` takes /var/lib/docker/volumes wholesale.
-      '';
-    };
-
     publicIPv4 = lib.mkOption {
       type = lib.types.str;
       default = "167.233.24.58";

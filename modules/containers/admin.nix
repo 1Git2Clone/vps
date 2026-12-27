@@ -68,7 +68,6 @@
 }:
 
 let
-  inherit (config.infra) proxyNetwork mcNetwork;
 
   uid = toString config.infra.serviceId.admin;
   worlds = config.minecraftCap.worlds;
@@ -108,6 +107,8 @@ let
       minecraft = pack.versions.minecraft;
       fabric = pack.versions.fabric or "";
       memory = env.MAX_MEMORY;
+      # The world's RCON port as published on loopback.
+      rcon = lib.removeSuffix ":25575" (lib.head containers.${w}.ports);
       motd = env.MOTD;
     };
 
@@ -122,13 +123,6 @@ let
     # The tests start a throwaway cluster (admin/db_test.go): the same major
     # version as the box's.
     nativeCheckInputs = [ config.services.postgresql.package ];
-  };
-
-  # tag = null names the image by its own hash, so a code change is a new
-  # image name and the unit restarts onto it.
-  image = pkgs.dockerTools.buildLayeredImage {
-    name = "admin";
-    config.Entrypoint = [ "${adminPkg}/bin/admin" ];
   };
 
   triggerDir = "/run/admin";
@@ -167,60 +161,13 @@ in
         AUDIT_KEY=${config.sops.placeholder.admin_audit_key}
         FORGEJO_TOKEN=${config.sops.placeholder.admin_forgejo_token}
       '';
-    restartUnits = [ "docker-admin.service" ];
+    restartUnits = [ "admin.service" ];
   };
 
-  virtualisation.oci-containers.containers.admin = {
-    image = "admin:${image.imageTag}";
-    # Loopback only, for caddy on the host; see infra.loopbackPorts.
-    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.admin}:8080" ];
-    imageFile = image;
-
-    environment = {
-      WORLDS = builtins.toJSON (map worldInfo worlds);
-      LISTEN = ":8080";
-      SCALER_URL = "http://${config.infra.mcGateway}:${toString config.infra.mcScalerPort}/scale";
-      TRIGGER_FILE = "/trigger/reload-allowlist";
-      PGHOST = "/run/postgresql";
-      PGDATABASE = db;
-      PGUSER = role;
-      # Before Postgres the page kept a JSON file; imported once, then renamed.
-      OLD_STATE_FILE = "/state/state.json";
-      AUDIT_ANCHOR = "/state/audit-anchor";
-      # Written by admin-tailnet-snapshot below.
-      TAILNET_FILE = "/trigger/tailnet.json";
-      ORG = config.infra.adminOrg;
-      ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
-      TRUSTED_PROXY = config.infra.proxyGateway;
-      FORGEJO_URL = "https://git.${config.infra.domain}";
-      # Display names and avatars, from public profiles: no token. Through
-      # caddy since Forgejo left the proxy bridge; a bridge address is a
-      # private range, so Anubis and the rate limit pass it.
-      FORGEJO_API = "https://git.${config.infra.domain}";
-      SIGN_OUT_URL = "https://auth.${config.infra.domain}/oauth2/sign_out";
-    };
-    environmentFiles = [ config.sops.templates."admin.env".path ];
-
-    # mcNetwork FIRST: docker applies --ip to the first network only.
-    networks = [
-      mcNetwork
-      proxyNetwork
-    ];
-
-    volumes = [
-      "${triggerDir}:/trigger"
-      "${stateDir}:/state"
-      # The socket only; pg_hba below makes it SCRAM for this role.
-      "/run/postgresql:/run/postgresql:ro"
-    ];
-
-    extraOptions = [
-      "--ip=${config.infra.adminAddress}"
-      "--user=${uid}:${uid}"
-      "--read-only"
-      "--cap-drop=ALL"
-      "--security-opt=no-new-privileges:true"
-    ];
+  users.users.admin = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.admin;
+    group = "admin";
   };
 
   services.postgresql = {
@@ -312,9 +259,47 @@ in
           psql -v ON_ERROR_STOP=1 -d ${db} -f ${../../admin/schema.sql}
         '';
       };
-      docker-admin = {
+      admin = {
+        description = "The admin page";
+        wantedBy = [ "multi-user.target" ];
         after = [ "postgresql-admin-setup.service" ];
         requires = [ "postgresql-admin-setup.service" ];
+        environment = {
+          WORLDS = builtins.toJSON (map worldInfo worlds);
+          LISTEN = "127.0.0.1:${toString config.infra.loopbackPorts.admin}";
+          SCALER_URL = "http://${config.infra.mcGateway}:${toString config.infra.mcScalerPort}/scale";
+          TRIGGER_FILE = "${triggerDir}/reload-allowlist";
+          PGHOST = "/run/postgresql";
+          PGDATABASE = db;
+          PGUSER = role;
+          # Before Postgres the page kept a JSON file; imported once, then renamed.
+          OLD_STATE_FILE = "${stateDir}/state.json";
+          AUDIT_ANCHOR = "${stateDir}/audit-anchor";
+          # Written by admin-tailnet-snapshot below.
+          TAILNET_FILE = "${triggerDir}/tailnet.json";
+          ORG = config.infra.adminOrg;
+          ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
+          TRUSTED_PROXY = "127.0.0.1";
+          FORGEJO_URL = "https://git.${config.infra.domain}";
+          # Display names and avatars, from public profiles: no token. Through
+          # caddy since Forgejo left the proxy bridge; a bridge address is a
+          # private range, so Anubis and the rate limit pass it.
+          FORGEJO_API = "https://git.${config.infra.domain}";
+          SIGN_OUT_URL = "https://auth.${config.infra.domain}/oauth2/sign_out";
+        };
+        serviceConfig = config.infra.hardening // {
+          ExecStart = "${adminPkg}/bin/admin";
+          EnvironmentFile = config.sops.templates."admin.env".path;
+          User = "admin";
+          Group = "admin";
+          ReadWritePaths = [
+            triggerDir
+            stateDir
+          ];
+          Restart = "always";
+          RestartSec = 5;
+          MemoryMax = "64M";
+        };
       };
 
       mc-router-reload-allowlist = {

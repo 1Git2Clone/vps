@@ -30,7 +30,6 @@ let
   inherit (config.infra)
     domain
     loopbackPorts
-    pagesVolume
     runnerIPv4s
     tailnetHttpPort
     tailnetHttpsPort
@@ -1188,7 +1187,7 @@ in
         # /var/lib/docker, which caddy's uid cannot traverse; systemd mounts it
         # as root before dropping to caddy. `-`: a missing volume means every
         # pages URL 404s, not that caddy and every site with it fails to start.
-        BindReadOnlyPaths = [ "-/var/lib/docker/volumes/${pagesVolume}/_data:${pagesRoot}" ];
+        BindReadOnlyPaths = [ "-/var/lib/pages:${pagesRoot}" ];
 
         # The shared sandbox (modules/hardening.nix) plus exactly two
         # loosenings: binding 80 and 443, and netlink, which Go's interface
