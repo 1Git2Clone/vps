@@ -71,16 +71,12 @@ in
     # the config does not keep.
     infra.serviceIdOffsets = {
       caddy = 1;
-      # The pages webhook receiver. A container that listens on a socket and
-      # whose only write is one file in a bind-mounted /run directory — so it
-      # gets an id for the same reason caddy does: something on the host has to
-      # own that directory, and it must not be root.
-      pages-hook = 2;
+      # 2 (pages-hook): retired with the CI runner.
       # Retired with Horizon on 2026-12-08. Kept so the horizon group still owns
       # the data left in /var/lib/horizon, and so 3 is never handed out again.
       horizon = 3;
       # The admin page. Owns /run/admin, where it signals the host (to restart
-      # mc-router, so far), for the same reason as pages-hook.
+      # mc-router, so far).
       admin = 4;
       # Native host services since 2026-12-27, each its own account (they ran
       # as nobody in their containers). Stateless, so no file carries these yet.
