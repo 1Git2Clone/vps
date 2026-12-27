@@ -101,6 +101,11 @@ let
     # minutes instead of at the cookie's end, a week on. A user Forgejo
     # no longer recognises fails the refresh and is signed out.
     "--cookie-refresh=5m"
+    # One CSRF cookie per sign-in: a page's parallel requests (favicon
+    # included) each start one, and with a shared cookie the last overwrites
+    # the rest, so the callback 500s.
+    "--cookie-csrf-per-request=true"
+    "--cookie-csrf-expire=5m"
 
     # Straight to Forgejo instead of oauth2-proxy's own "Sign in with"
     # page, which would be one more click with only one button on it.
