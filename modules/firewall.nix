@@ -19,7 +19,7 @@ let
       name: port:
       let
         clients = config.infra.loopbackClients.${name} or [ "caddy" ];
-        uids = lib.concatMapStringsSep ", " (c: toString config.infra.serviceId.${c}) clients;
+        uids = lib.concatMapStringsSep ", " (c: toString config.users.users.${c}.uid) clients;
       in
       "meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst ${toString port} meta skuid != { ${uids} } counter name loopback_refused reject with tcp reset"
     ) config.infra.loopbackPorts
@@ -161,8 +161,9 @@ in
           # (internal API): a webhook's delivery log shows the response body.
           meta l4proto tcp ct state new ct original ip daddr 127.0.0.0/8 meta skuid ${toString config.infra.serviceId.forgejo} ct original proto-dst != ${toString config.infra.loopbackPorts.forgejo} counter name loopback_refused reject with tcp reset
           meta l4proto tcp ct state new ip6 daddr ::1 meta skuid ${toString config.infra.serviceId.forgejo} reject with tcp reset
-          # Nor the tailnet address: a webhook there is a tailnet peer to caddy.
-          meta l4proto tcp ct state new ip daddr ${config.infra.tailnetIPv4} meta skuid ${toString config.infra.serviceId.forgejo} counter name loopback_refused reject with tcp reset
+          # Only root and kuma may open the tailnet address: caddy trusts it as a tailnet peer.
+          meta l4proto tcp ct state new ip daddr ${config.infra.tailnetIPv4} meta skuid != { 0, ${toString config.infra.serviceId.uptime-kuma} } counter name loopback_refused reject with tcp reset
+          udp dport 443 ip daddr ${config.infra.tailnetIPv4} meta skuid != { 0, ${toString config.infra.serviceId.uptime-kuma} } counter name loopback_refused reject
 
           oifname lo accept
           ct state { established, related } accept
@@ -201,6 +202,12 @@ in
     '';
   };
   assertions = [
+    {
+      assertion = lib.all (c: config.users.users.${c}.uid != null) (
+        lib.concatLists (lib.attrValues config.infra.loopbackClients)
+      );
+      message = "Every infra.loopbackClients user needs a fixed uid for the firewall.";
+    }
     {
       assertion = !config.networking.nftables.flushRuleset;
       message = ''

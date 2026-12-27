@@ -56,8 +56,19 @@ let
   };
 in
 {
-  # The upstream module as it is: a DynamicUser in its own sandbox, on
-  # 127.0.0.1. State in /var/lib/private/uptime-kuma.
+  # Upstream module, but a fixed uid instead of DynamicUser: the firewall lets
+  # only this uid (and root) open the tailnet address.
+  users.users.uptime-kuma = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.uptime-kuma;
+    group = "uptime-kuma";
+  };
+  systemd.services.uptime-kuma.serviceConfig = {
+    DynamicUser = lib.mkForce false;
+    User = "uptime-kuma";
+    Group = "uptime-kuma";
+  };
+
   services.uptime-kuma = {
     enable = true;
     settings.PORT = toString config.infra.loopbackPorts.kuma;

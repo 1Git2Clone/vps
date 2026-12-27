@@ -21,6 +21,7 @@
       };
       hutao = {
         isNormalUser = true;
+        uid = 1000; # what it already is; the firewall names it
         extraGroups = [ "wheel" ];
 
         hashedPasswordFile = config.sops.secrets.user_password.path;

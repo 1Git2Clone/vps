@@ -137,16 +137,25 @@ in
         minecraft3-game = 25587;
         minecraft4-game = 25588;
         minecraft5-game = 25589;
+        # Host listeners, gated the same way.
+        grafana = 3000;
+        tempo = 3200;
+        tempo-grpc = 9095;
+        tempo-otlp-grpc = 4317;
+        tempo-otlp-http = 4318;
+        prometheus = 9090;
+        endlessh-metrics = 2112;
+        pgbouncer = 6432;
+        syncthing = 8384;
+        tokio-console = 6669;
       };
       description = ''
         The host's 127.0.0.1 port for each backend caddy (and mc-router, admin)
         proxies to. One table, read by both sides, so a backend and its client
         cannot disagree on a port.
 
-        Published on 127.0.0.1 only: nothing outside the host reaches these,
-        whatever the firewall says. The 10080 block is clear of the host's own
-        listeners (grafana 3000, tempo 3200/4317/4318, prometheus 9090,
-        syncthing 8384, pgbouncer 6432).
+        Every 127.0.0.1 listener on the host, so the firewall can gate each one
+        by uid (see loopbackClients).
       '';
     };
 
@@ -165,12 +174,21 @@ in
           "mc-router"
           "admin"
         ];
+        tempo = [ "grafana" "tempo" ];
+        tempo-grpc = [ "tempo" ];
+        tempo-otlp-grpc = [ "serenity-bot" ];
+        tempo-otlp-http = [ "serenity-bot" ];
+        prometheus = [ "grafana" ];
+        endlessh-metrics = [ "prometheus" ];
+        pgbouncer = [ "serenity-bot" ];
+        tokio-console = [ "root" ];
+        # Syncthing's start-up step sets the GUI password through the API as hutao.
+        syncthing = [ "caddy" "hutao" ];
       }
       // lib.genAttrs (map (w: "${w}-game") worlds) (_: [ "mc-router" ])
       // lib.genAttrs (map (w: "${w}-rcon") worlds) (_: [ "admin" ]);
       description = ''
-        Which service accounts may open each `loopbackPorts` port, by name
-        in `infra.serviceId`. A port not listed here is caddy's alone. The
+        Which accounts may open each `loopbackPorts` port, by user name. A port not listed here is caddy's alone. The
         firewall's output chain refuses every other uid, root included
         (modules/firewall.nix, tests/loopback-isolation.nix).
       '';

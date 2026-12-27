@@ -56,6 +56,12 @@ in
     };
   };
 
+  users.users.serenity-bot = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.serenity-bot;
+    group = "serenity-bot";
+  };
+
   systemd.services.serenity-bot = {
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
@@ -78,7 +84,8 @@ in
       ExecStart = "${bot}/bin/serenity-discord-bot";
       EnvironmentFile = config.sops.templates."serenity-bot.env".path;
       WorkingDirectory = workDir;
-      DynamicUser = true;
+      User = "serenity-bot";
+      Group = "serenity-bot";
       SupplementaryGroups = [ "redis-serenity" ];
       Restart = "always";
       RestartSec = 5;

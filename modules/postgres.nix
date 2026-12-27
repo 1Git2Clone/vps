@@ -9,6 +9,7 @@
 # without either one owning the other's volume.
 {
   config,
+  lib,
   pkgs,
   ...
 }:
@@ -71,10 +72,8 @@ in
       # instead, which costs one statement and leaves the names free.
       ensureUsers = [ { name = role; } ];
 
-      # enableTCPIP is left at its default false, which resolves
-      # listen_addresses to "localhost". pgbouncer reaches this over the unix
-      # socket and is the only thing the bot's network can talk to, so there is
-      # one listener to reason about instead of two.
+      # Unix socket only: nothing uses TCP (pgbouncer and admin use the socket).
+      settings.listen_addresses = lib.mkForce "";
 
       # Added rules are inserted ABOVE the module's generated defaults, so this
       # lands ahead of `local all all peer` — which would otherwise try to map

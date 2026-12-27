@@ -89,6 +89,10 @@ in
       minecraft = 11;
       mc-router = 12;
       webmail = 13;
+      # Fixed uids so the firewall can name them (were DynamicUser).
+      serenity-bot = 14;
+      uptime-kuma = 15;
+      tempo = 16;
     };
 
     infra.serviceId = ids;

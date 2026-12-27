@@ -1,12 +1,25 @@
 # Tempo: services.tempo. OTLP on 127.0.0.1:4317/4318 for the bot, queries on
 # 127.0.0.1:3200 for grafana.
+{ config, lib, ... }:
 {
+  users.users.tempo = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.tempo;
+    group = "tempo";
+  };
+  systemd.services.tempo.serviceConfig = {
+    DynamicUser = lib.mkForce false;
+    User = "tempo";
+    Group = "tempo";
+  };
+
   services.tempo = {
     enable = true;
     settings = {
       server = {
         http_listen_address = "127.0.0.1";
         http_listen_port = 3200;
+        grpc_listen_address = "127.0.0.1";
       };
       query_frontend.metrics.max_duration = "168h";
       distributor.receivers.otlp.protocols = {
