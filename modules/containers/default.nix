@@ -103,7 +103,6 @@ let
     mailserver = "1g";
     admin = "64m";
     mc-router = "128m";
-    navidrome = "512m";
     pages-hook = "128m";
     searxng = "512m";
     serenity-bot-0 = "2g";

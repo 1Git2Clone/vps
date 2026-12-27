@@ -157,7 +157,7 @@ another service's uid and root are refused by that rule (its counter), and a
 port outside the table is untouched.
 
 Containers still reach each other over the shared proxy bridge. Each one gets
-that isolation as it moves off Docker: caddy, anubis, oauth2-proxy and kuma
+that isolation as it moves off Docker: caddy, anubis, oauth2-proxy, kuma and navidrome
 have so far.
 
 ## Tailscale

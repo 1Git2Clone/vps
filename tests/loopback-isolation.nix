@@ -16,8 +16,9 @@
 #
 #   * the native services (anubis, oauth2-proxy, kuma) start and answer
 #     caddy's uid;
-#   * kuma's first start copies its database out of the docker volume and
-#     owns it;
+#   * kuma's and navidrome's first start copies their database out of the
+#     docker volume, owner-only;
+#   * navidrome reads the library through its bind mount from a 0700 home;
 #   * oauth2-proxy's uid reaches forgejo's port (its token exchange) and
 #     nothing else in the table;
 #   * any other uid, and root, is refused BY THE RULE (its counter);
@@ -46,7 +47,10 @@ let
           oauth2_proxy_client_id = "test";
           oauth2_proxy_client_secret = "test";
           oauth2_proxy_cookie_secret = "test";
+          navidrome_lastfm_api_key = "test";
+          navidrome_lastfm_secret = "test";
         };
+        templates."navidrome.env".path = "/dev/null";
         templates."oauth2-proxy.env".path = "/etc/oauth2-proxy.env";
         secrets.kuma_healthcheck_url.path = "/dev/null";
       };
@@ -78,11 +82,17 @@ pkgs.testers.runNixOSTest {
         ../modules/containers/anubis.nix
         ../modules/containers/oauth2-proxy.nix
         ../modules/containers/kuma.nix
+        ../modules/containers/navidrome.nix
       ];
 
       # What the docker volume held: kuma's migration copies it on first start.
       systemd.tmpfiles.rules = [
         "C /var/lib/docker/volumes/kuma_data/_data/kuma.db 0644 root root - ${config.services.uptime-kuma.package}/lib/node_modules/uptime-kuma/db/kuma.db"
+        # An empty file is an empty SQLite database; navidrome migrates it.
+        "f /var/lib/docker/volumes/navidrome_data/_data/navidrome.db 0644 root root -"
+        # The library as syncthing leaves it: in a 0700 home, files 0644.
+        "d /home/hutao 0700 hutao users -"
+        "d /home/hutao/syncthing/Music 0755 hutao users -"
       ];
       virtualisation.memorySize = 2048;
 
@@ -93,6 +103,10 @@ pkgs.testers.runNixOSTest {
           group = "caddy";
         };
         # Stands in for any other service on the host.
+        hutao = {
+          isNormalUser = true;
+          createHome = false;
+        };
         svc-other = {
           isSystemUser = true;
           group = "svc-other";
@@ -131,14 +145,15 @@ pkgs.testers.runNixOSTest {
       p = nodes.host.infra.loopbackPorts;
       forgejo = toString p.forgejo;
       kuma = toString p.kuma;
+      navidrome = toString p.navidrome;
       anubis = toString p.anubis;
       oauth = toString p.oauth2-proxy;
     in
     ''
       host.wait_for_unit("nftables.service")
-      for u in ["forgejo-stub", "unrelated", "anubis", "oauth2-proxy", "uptime-kuma"]:
+      for u in ["forgejo-stub", "unrelated", "anubis", "oauth2-proxy", "uptime-kuma", "navidrome"]:
           host.wait_for_unit(f"{u}.service")
-      for port in ["${forgejo}", "${kuma}", "${anubis}", "${oauth}", "19999"]:
+      for port in ["${forgejo}", "${kuma}", "${anubis}", "${oauth}", "${navidrome}", "19999"]:
           host.wait_until_succeeds(f"ss -ltn | grep -q '127.0.0.1:{port} '", timeout=180)
 
       def refused():
@@ -155,7 +170,7 @@ pkgs.testers.runNixOSTest {
           ).strip()
 
       with subtest("the native services run inside the sandbox"):
-          for u, account in [("anubis", "anubis"), ("oauth2-proxy", "oauth2-proxy"), ("uptime-kuma", "kuma")]:
+          for u, account in [("anubis", "anubis"), ("oauth2-proxy", "oauth2-proxy"), ("uptime-kuma", "kuma"), ("navidrome", "navidrome")]:
               user = host.succeed(f"systemctl show -P User {u}").strip()
               assert user == account, f"{u} runs as {user!r}"
               assert host.succeed(f"systemctl show -P ProtectSystem {u}").strip() == "strict"
@@ -163,13 +178,30 @@ pkgs.testers.runNixOSTest {
               caps = host.succeed(f"grep CapEff /proc/$(systemctl show -P MainPID {u})/status").split()[1]
               assert int(caps, 16) == 0, f"{u} holds capabilities {caps}"
 
-      with subtest("kuma took its database from the docker volume"):
-          owner = host.succeed("stat -c %U /var/lib/uptime-kuma/kuma.db").strip()
-          assert owner == "kuma", f"kuma.db is owned by {owner!r}"
+      with subtest("kuma and navidrome took their database from the docker volume"):
+          for d, db, account in [("uptime-kuma", "kuma.db", "kuma"), ("navidrome", "navidrome.db", "navidrome")]:
+              owner, mode = host.succeed(f"stat -c '%U %a' /var/lib/{d}/{db}").split()
+              assert owner == account, f"{db} is owned by {owner!r}"
+              assert mode == "600", f"{db} is mode {mode}"
+              top = host.succeed(f"stat -c %a /var/lib/{d}").strip()
+              assert top == "700", f"/var/lib/{d} is mode {top}"
+
+      with subtest("navidrome reads the library through its bind mount"):
+          pid = host.succeed("systemctl show -P MainPID navidrome").strip()
+          uid = host.succeed("id -u navidrome").strip()
+          host.succeed(
+              "chown -R hutao:users /home/hutao && chmod 0700 /home/hutao"
+              " && echo ok > /home/hutao/syncthing/Music/track.txt"
+              " && chown hutao:users /home/hutao/syncthing/Music/track.txt"
+              " && chmod 0644 /home/hutao/syncthing/Music/track.txt"
+          )
+          out = host.succeed(f"nsenter -t {pid} -m -S {uid} -G {uid} cat /var/lib/navidrome/music/track.txt")
+          assert out.strip() == "ok", out
 
       with subtest("caddy's uid reaches the native services and a container backend"):
           assert http("caddy", "${oauth}", "/ping") == "200"
           assert http("caddy", "${kuma}", "/api/entry-page") == "200"
+          assert http("caddy", "${navidrome}", "/ping") == "200"
           code = http("caddy", "${anubis}", "/")
           assert code != "000", "anubis did not answer"
           assert "forgejo-ok" in host.succeed(connect("caddy", "${forgejo}"))
@@ -181,7 +213,7 @@ pkgs.testers.runNixOSTest {
           assert refused() > before, "refused, but not by loopback_refused"
 
       with subtest("another service's uid is refused by the loopback rule"):
-          for port in ["${forgejo}", "${anubis}", "${oauth}", "${kuma}"]:
+          for port in ["${forgejo}", "${anubis}", "${oauth}", "${kuma}", "${navidrome}"]:
               before = refused()
               host.fail(connect("svc-other", port))
               assert refused() > before, f"{port}: refused, but not by loopback_refused"

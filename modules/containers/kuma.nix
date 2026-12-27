@@ -60,24 +60,6 @@ let
       esac
     '';
   };
-
-  # ONE-TIME MOVE OFF DOCKER, run as root before every start and a no-op once
-  # kuma.db exists here. The deploy that adds this unit removes docker-kuma,
-  # and switch-to-configuration stops removed units before it starts new ones,
-  # so the copy reads a closed database. It must never start empty: a fresh
-  # kuma hands its admin account to whoever opens the dashboard first.
-  # ponytail: delete when Docker goes; until then it costs one stat.
-  migrateFromDocker = pkgs.writeShellScript "kuma-migrate-from-docker" ''
-    dst=/var/lib/uptime-kuma
-    src=/var/lib/docker/volumes/kuma_data/_data
-    [ -e "$dst/kuma.db" ] && exit 0
-    if [ ! -e "$src/kuma.db" ]; then
-      echo "no kuma.db in $dst or $src; refusing to start an unclaimed kuma" >&2
-      exit 1
-    fi
-    ${pkgs.coreutils}/bin/cp -a "$src/." "$dst/"
-    ${pkgs.coreutils}/bin/chown -R kuma:kuma "$dst"
-  '';
 in
 {
   users.users.kuma = {
@@ -98,11 +80,25 @@ in
     services.uptime-kuma.serviceConfig = lib.mkForce (
       config.infra.hardening
       // {
-        ExecStartPre = [ "+${migrateFromDocker}" ];
+        # A fresh kuma hands its admin account to the first visitor.
+        ExecStartPre = [
+          "+${
+            config.infra.copyDockerVolume {
+              volume = "kuma_data";
+              stateDir = "uptime-kuma";
+              marker = "kuma.db";
+              user = "kuma";
+            }
+          }"
+        ];
         ExecStart = "${config.services.uptime-kuma.package}/bin/uptime-kuma-server";
         User = "kuma";
         Group = "kuma";
         StateDirectory = "uptime-kuma";
+        # 0755 by default, and the first copy kept the volume's modes; this
+        # keeps the database (password hashes, 2FA secret, notification
+        # tokens) from every other account.
+        StateDirectoryMode = "0700";
         Restart = "always";
         RestartSec = 5;
         # The container's ceiling, kept.

@@ -3,7 +3,7 @@
 ```mermaid
 flowchart TB
     vols[("docker volumes<br/>/var/lib/docker/volumes")]
-    native[("native state<br/>/var/lib/uptime-kuma")]
+    native[("native state<br/>/var/lib/uptime-kuma<br/>/var/lib/navidrome")]
     pg["postgres (host service)"]
     reg["container images"]
     dumps[("pg_dumpall<br/>/var/backup/postgresql")]
@@ -35,8 +35,12 @@ already declares, never from a hand-maintained list.
 
 The exception, for now: a service that leaves Docker leaves its volume, so its
 state directory is listed in `modules/backups.nix` by hand. So far that is
-`/var/lib/uptime-kuma` (kuma, since 2026-12-27). Each later move adds a line
-there in the same commit.
+`/var/lib/uptime-kuma` and `/var/lib/navidrome` (both since 2026-12-27).
+Each later move adds a line there in the same commit. The move itself is `infra.copyDockerVolume`
+(`modules/hardening.nix`): a root `ExecStartPre` that copies the volume into
+the state directory on first start, owner-only, and refuses to start a
+service whose volume has no database, since a fresh kuma hands its admin
+account to the first visitor. The volume stays for a rollback.
 
 postgres runs on the host, so its data is not under `docker/volumes`;
 `services.postgresqlBackup` writes a `pg_dumpall` (every database plus globals)

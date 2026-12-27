@@ -247,11 +247,11 @@ ssh -t -p 2222 hutao@vps '
   systemctl --failed                   # want: empty
   sudo ls /run/secrets | wc -l         # want: 31
   sudo docker ps --format "{{.Names}} {{.Status}}"
-  for u in forgejo mailserver webmail navidrome searxng pages-hook mc-router \
+  for u in forgejo mailserver webmail searxng pages-hook mc-router \
            grafana tempo serenity-bot-0 serenity-redis; do
     echo "$u restarts=$(systemctl show -p NRestarts --value docker-$u)"
   done
-  systemctl is-active caddy anubis oauth2-proxy uptime-kuma postgresql pgbouncer \
+  systemctl is-active caddy anubis oauth2-proxy uptime-kuma navidrome postgresql pgbouncer \
     serenity-bot-image minecraft-scaler'
 ```
 

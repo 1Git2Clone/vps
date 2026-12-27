@@ -54,6 +54,7 @@ in
       "/var/lib/docker/volumes"
       # Native services' state, as each leaves Docker.
       "/var/lib/uptime-kuma"
+      "/var/lib/navidrome"
       "/var/backup/postgresql"
       "/var/lib/image-archive"
       # Horizon was removed on 2026-12-08. Its data is kept, on disk and here.
