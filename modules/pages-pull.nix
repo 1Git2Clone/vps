@@ -67,8 +67,8 @@ in
 {
   systemd.services.pages-pull = {
     description = "Fetch published pages artifacts into the pages volume";
-    after = [ "docker-forgejo.service" ];
-    wants = [ "docker-forgejo.service" ];
+    after = [ "forgejo.service" ];
+    wants = [ "forgejo.service" ];
 
     serviceConfig = {
       Type = "oneshot";

@@ -225,6 +225,8 @@
         admin = 10087;
         # Already on 127.0.0.1:4533 before caddy left docker.
         navidrome = 4533;
+        # Forgejo's pages webhook; not proxied by caddy (see loopbackClients).
+        pages-hook = 9000;
       };
       description = ''
         The host's 127.0.0.1 port for each container caddy proxies to. caddy
@@ -248,7 +250,11 @@
         forgejo = [
           "caddy"
           "oauth2-proxy"
+          # Its git hooks call its own internal API on LOCAL_ROOT_URL.
+          "forgejo"
         ];
+        # The pages webhook's one sender. caddy has no site for it.
+        pages-hook = [ "forgejo" ];
       };
       description = ''
         Which service accounts may open each `loopbackPorts` port, by name
@@ -310,28 +316,14 @@
       '';
     };
 
-    pagesHookPort = lib.mkOption {
+    forgejoSshPort = lib.mkOption {
       type = lib.types.port;
-      default = 9000;
+      default = 10022;
       description = ''
-        The port modules/pages-hook.nix listens on INSIDE its container, and the
-        port half of the hook's Target URL in Site Administration.
-
-        Not published, and not in any firewall rule. The receiver is a
-        container on `proxyNetwork` and Forgejo reaches it as
-        `http://pages-hook:<this>/hooks/pages-pull` over that network, so the
-        port never exists on the host — which is why there is nothing here for
-        modules/firewall.nix to admit.
-
-        It was briefly a host port on `dockerBridgeGateway`, which needed a
-        firewall rule AND an ALLOWED_HOST_LIST entry for that address. The
-        entry was the problem: Forgejo matches hosts, not host:port, so
-        allowing the bridge address allowed a webhook aimed at every other
-        service bound to it. See the comment on that setting in
-        modules/containers/forgejo.nix.
-
-        Same value as webhook's own default, so nothing has to remember an
-        arbitrary number.
+        Where Forgejo's built-in SSH server listens. Clone URLs say 22: the
+        firewall redirects 22 here, from outside (prerouting) and from this
+        host itself (nat output), so the server needs no capability to bind a
+        low port. The host's own sshd is on 2222, tailnet only.
       '';
     };
 

@@ -56,6 +56,7 @@ in
       # A DynamicUser's state; /var/lib/uptime-kuma is only a symlink.
       "/var/lib/private/uptime-kuma"
       "/var/lib/navidrome"
+      "/var/lib/forgejo"
       "/var/backup/postgresql"
       "/var/lib/image-archive"
       # Horizon was removed on 2026-12-08. Its data is kept, on disk and here.

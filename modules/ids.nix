@@ -88,6 +88,7 @@ in
       oauth2-proxy = 6;
       searxng = 7;
       # 8 (kuma) and 9 (navidrome): retired, upstream modules own their users.
+      forgejo = 10;
     };
 
     infra.serviceId = ids;

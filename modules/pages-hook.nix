@@ -7,27 +7,20 @@
 # static site". That was wrong, and wrong in a specific way worth recording:
 # it assumed the receiver had to be PUBLIC.
 #
-# Forgejo is a container on this same host. Its webhook delivery never leaves
-# the box — in fact it never leaves the PROXY NETWORK, because this receiver is
-# a container on it too. There is no caddy site, no published port, no DNS name
-# and no firewall rule: `pages-hook:9000` is reachable from containers on that
-# network and from nothing else at all.
+# Forgejo's webhook delivery never leaves the box: this receiver listens on
+# 127.0.0.1 (`infra.loopbackPorts.pages-hook`), a port only Forgejo's uid
+# may open (`infra.loopbackClients`). No caddy site, no DNS name, no public
+# rule.
 #
-# A CONTAINER, NOT A HOST SERVICE, AND THAT IS A SECURITY FIX RATHER THAN
-# TIDYING. The first version of this module ran on the host and bound
-# infra.dockerBridgeGateway, which meant Forgejo had to be allowed to reach that
-# address — and ALLOWED_HOST_LIST matches HOSTS, NOT host:port. Allowing
-# 172.17.0.1 therefore allowed a webhook aimed at anything bound there, and
-# grafana (3000), syncthing's GUI (8384), tempo (4317/4318) and pgbouncer (6432)
-# all bind 0.0.0.0 and answer on it. Forgejo webhooks can use GET and record the
-# RESPONSE BODY in their delivery history, so that was a read primitive with an
-# exfiltration channel attached: anyone who could create a webhook could read
-# tailnet-only services without being on the tailnet.
-#
-# Moving here closes it. ALLOWED_HOST_LIST is now the container name, and
-# Forgejo's matcher is `MatchHostName(host) || MatchIPAddr(ip)` (see
-# modules/hostmatcher) — a name pattern alone is sufficient, so nothing needs to
-# allow a private address and 172.17.0.1 stops matching entirely.
+# A HOST SERVICE again since 2026-12-27, when Forgejo left Docker. It had been
+# a container for a security reason that still applies: Forgejo's
+# ALLOWED_HOST_LIST matches HOSTS, NOT host:port, and a webhook can GET and
+# show the response body in its delivery history. Allowing 127.0.0.1 would
+# allow a webhook at every loopback service. So the list names `pages-hook`,
+# which /etc/hosts maps to 127.0.0.1 (modules/containers/forgejo.nix), and the
+# firewall's output chain lets Forgejo's uid open its own port and this one on
+# loopback and nothing else. The stored hook URL is unchanged.
+
 #
 # ONE SYSTEM WEBHOOK, NOT ONE PER REPO. Forgejo's /admin/hooks fires for every
 # repository on the instance, which is the only shape that preserves what
@@ -41,7 +34,7 @@
 # schema.
 #
 # THE RECEIVER CANNOT START ANYTHING. Its entire capability is touching one file
-# in a bind-mounted directory; a systemd .path unit on the host watches that
+# in its 0700 runtime directory; a systemd .path unit on the host watches that
 # file and starts pages-pull as root. A network-facing process that can run
 # `systemctl start` is root-adjacent, and the indirection costs six lines.
 {
@@ -52,23 +45,14 @@
 }:
 
 let
-  inherit (config.infra) pagesHookPort proxyNetwork;
+  port = config.infra.loopbackPorts.pages-hook;
 
   uid = config.infra.serviceId.pages-hook;
 
-  # The host side of the signal. /run, so it is tmpfs: a trigger file cannot
+  # The unit's RuntimeDirectory. /run, so it is tmpfs: a trigger file cannot
   # survive a reboot, and nothing here is data that should.
-  #
-  # A BIND MOUNT, against this repo's own "data is a named volume, never a bind
-  # mount" rule, and the exception is deliberate. That rule exists so restic
-  # picks up a new service's data automatically (see modules/backups.nix); this
-  # is not data, it is one zero-byte file used as an IPC signal, and a named
-  # volume would both be backed up for no reason and persist across reboots.
   triggerDir = "/run/pages-hook";
   triggerFile = "${triggerDir}/trigger";
-
-  # Where the same directory appears inside the container.
-  containerTriggerDir = "/trigger";
 
   # adnanh/webhook's hook definition. Two things about it are load-bearing:
   #
@@ -102,7 +86,7 @@ let
         pass-arguments-to-command = [
           {
             source = "string";
-            name = "${containerTriggerDir}/trigger";
+            name = triggerFile;
           }
         ];
         response-message = "queued";
@@ -120,90 +104,54 @@ let
     ]
   );
 
-  # Built locally rather than pulled, the same way caddy is: there is no
-  # upstream image for "webhook plus the one coreutils binary it shells out to",
-  # and building it means the contents are pinned by flake.lock like everything
-  # else. `webhook` alone would not do — the hook's command is `touch`, which
-  # has to exist inside the container.
-  #
-  # -ip 0.0.0.0 is correct HERE and would not have been on the host. Inside the
-  # container the only interface is the proxy network, and the port is NOT
-  # published, so "all interfaces" is one interface reachable by containers on
-  # that network alone.
-  hookImage = pkgs.dockerTools.buildLayeredImage {
-    name = "pages-hook";
-    tag = pkgs.webhook.version;
-    contents = [ pkgs.coreutils ];
-    config = {
-      Entrypoint = [ "${pkgs.webhook}/bin/webhook" ];
-      Cmd = [
-        "-hooks"
-        "${hooks}"
-        "-template"
-        "-ip"
-        "0.0.0.0"
-        "-port"
-        (toString pagesHookPort)
-        # -verbose, and it is not noise. Without it webhook logs its startup
-        # line and then NOTHING per delivery, so a hook that silently stops
-        # being delivered looks exactly like a week with no pushes. That is the
-        # failure shape half the modules in this repo carry comments about, and
-        # a few lines an hour is a cheap way not to have it.
-        "-verbose"
-        "-nopanic"
-      ];
-    };
-  };
 in
 {
-  # The secret reaches the container as an ENV FILE, not a mounted template.
-  # Both forms exist in this repo and the difference matters: docker resolves a
-  # mounted symlink once and pins the inode, so a rotated secret never arrives.
-  # An env file is re-read by docker at container start, and `restartUnits`
-  # makes sops-nix restart this one when — and only when — the rendered content
-  # actually changes, so a no-op deploy does not bounce the listener.
+  # sops-nix restarts the unit when, and only when, the rendered secret
+  # changes, so a no-op deploy does not bounce the listener.
   sops.templates."pages-hook.env" = {
     content = ''
       PAGES_HOOK_SECRET=${config.sops.placeholder.forgejo_system_webhooks_pages_pull_secret}
     '';
-    restartUnits = [ "docker-pages-hook.service" ];
+    restartUnits = [ "pages-hook.service" ];
   };
 
-  # The container writes here, so the host has to create it first and hand it to
-  # the container's uid. 0700: nothing else on this box has any business reading
-  # or writing a trigger that starts a root unit.
-  systemd.tmpfiles.rules = [
-    "d ${triggerDir} 0700 ${toString uid} ${toString uid} -"
-  ];
+  users.users.pages-hook = {
+    isSystemUser = true;
+    inherit uid;
+    group = "pages-hook";
+  };
 
-  virtualisation.oci-containers.containers.pages-hook = {
-    image = "pages-hook:${pkgs.webhook.version}";
-    imageFile = hookImage;
-
-    # NOT on `proxy` for proxying — nothing reverse-proxies this and caddy has
-    # no site for it. It is there because FORGEJO is, and Forgejo is the one
-    # thing that has to reach it. See FORGEJO__webhook__ALLOWED_HOST_LIST in
-    # modules/containers/forgejo.nix, which names this container.
-    networks = [ proxyNetwork ];
-
-    # NO `ports`. Publishing one would put this back on the host, undo the
-    # reason it is a container at all, and need a firewall rule again.
-
-    environmentFiles = [ config.sops.templates."pages-hook.env".path ];
-
-    volumes = [
-      "${triggerDir}:${containerTriggerDir}"
-    ];
-
-    extraOptions = [
-      "--user=${toString uid}:${toString uid}"
-      "--read-only"
-      "--cap-drop=ALL"
-      "--security-opt=no-new-privileges"
-      # webhook writes nothing but the trigger and the rootfs is read-only, so
-      # /tmp only has to exist.
-      "--tmpfs=/tmp:rw,noexec,nosuid,size=1m"
-    ];
+  systemd.services.pages-hook = {
+    description = "Receive Forgejo's push webhook and signal pages-pull";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = config.infra.hardening // {
+      ExecStart = lib.escapeShellArgs [
+        "${pkgs.webhook}/bin/webhook"
+        "-hooks"
+        "${hooks}"
+        "-template"
+        "-ip"
+        "127.0.0.1"
+        "-port"
+        (toString port)
+        # Without -verbose webhook logs its startup line and then NOTHING per
+        # delivery, so a hook that stopped arriving looks like a week with no
+        # pushes.
+        "-verbose"
+        "-nopanic"
+      ];
+      EnvironmentFile = config.sops.templates."pages-hook.env".path;
+      User = "pages-hook";
+      Group = "pages-hook";
+      # 0700, its own: nothing else has any business writing a trigger that
+      # starts a root unit.
+      RuntimeDirectory = "pages-hook";
+      RuntimeDirectoryMode = "0700";
+      RuntimeDirectoryPreserve = true;
+      Restart = "always";
+      RestartSec = 5;
+      MemoryMax = "128M";
+    };
   };
 
   # The privileged half, and the reason the half above needs none. `.path` is a

@@ -193,10 +193,10 @@ in
       ADMIN_IDS = lib.concatMapStringsSep "," toString config.infra.forgejoLoginEverywhere;
       TRUSTED_PROXY = config.infra.proxyGateway;
       FORGEJO_URL = "https://git.${config.infra.domain}";
-      # Display names and avatars, from public profiles: no token. Straight
-      # over the proxy bridge, as oauth2-proxy does, not through caddy and
-      # Anubis.
-      FORGEJO_API = "http://forgejo:4242";
+      # Display names and avatars, from public profiles: no token. Through
+      # caddy since Forgejo left the proxy bridge; a bridge address is a
+      # private range, so Anubis and the rate limit pass it.
+      FORGEJO_API = "https://git.${config.infra.domain}";
       SIGN_OUT_URL = "https://auth.${config.infra.domain}/oauth2/sign_out";
     };
     environmentFiles = [ config.sops.templates."admin.env".path ];

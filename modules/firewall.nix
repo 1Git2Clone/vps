@@ -169,6 +169,17 @@ in
           iifname tailscale0 tcp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
           iifname tailscale0 tcp dport 80 redirect to :${toString config.infra.tailnetHttpPort}
           iifname tailscale0 udp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
+
+          # Git over ssh: Forgejo's built-in server, unprivileged on
+          # forgejoSshPort, on 22 for every client (modules/options.nix).
+          tcp dport 22 redirect to :${toString config.infra.forgejoSshPort}
+        }
+
+        # The same turn for this host's own connections to its public names
+        # (kuma's ssh monitor), which never pass prerouting.
+        chain nat-output {
+          type nat hook output priority -110; policy accept;
+          fib daddr type local tcp dport 22 redirect to :${toString config.infra.forgejoSshPort}
         }
 
         chain input {
@@ -232,7 +243,7 @@ in
           # docs/src/architecture/access-control.md), and it happened to every
           # tailnet request while prerouting used `redirect` (#43).
           tcp dport {
-            22,
+            ${toString config.infra.forgejoSshPort},
             25,
             80,
             443,
@@ -295,6 +306,14 @@ in
           #
           # tests/loopback-isolation.nix runs this exact ruleset.
           ${loopbackRules}
+
+          # FORGEJO REACHES NO OTHER LOOPBACK PORT. Its webhook allow-list
+          # matches host names, not ports, so `pages-hook` (127.0.0.1) would
+          # also name grafana, prometheus or syncthing's GUI on their ports,
+          # and a webhook's delivery log shows the response body. Its own HTTP
+          # port (internal API) and the pages hook are all it needs.
+          meta l4proto tcp ct state new ct original ip daddr 127.0.0.0/8 meta skuid ${toString config.infra.serviceId.forgejo} ct original proto-dst != { ${toString config.infra.loopbackPorts.forgejo}, ${toString config.infra.loopbackPorts.pages-hook} } counter name loopback_refused reject with tcp reset
+          meta l4proto tcp ct state new ip6 daddr ::1 meta skuid ${toString config.infra.serviceId.forgejo} reject with tcp reset
 
           oifname lo accept
           ct state { established, related } accept
@@ -376,12 +395,10 @@ in
           # host port to the same container port, so the destination port
           # still reads true. 80 and 443 are not here: caddy is a host service,
           # so they arrive on input.
-          #   22    forgejo ssh
           #   25    smtp          465  smtps
           #   587   submission    993  imaps
           #   25565 mc-router, in front of every minecraft world
           tcp dport {
-            22,
             25,
             465,
             587,
