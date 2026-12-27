@@ -16,9 +16,9 @@
 # Upstreams are 127.0.0.1 ports (`infra.loopbackPorts`), which each container
 # publishes on loopback only. grafana and syncthing are host services too.
 #
-# The sites split in two. Everything above the "Tailnet-only" marker answers the
-# internet on 443; everything below it answers `tailnetHttpsPort`, which the
-# firewall exposes to tailscale0 alone.
+# The sites split in two by bind address, both on 80/443, no NAT. Everything
+# above the "Tailnet-only" marker binds the public address; everything below it
+# binds the tailnet address, which only the tailnet can reach.
 {
   config,
   lib,
@@ -30,8 +30,7 @@ let
   inherit (config.infra)
     domain
     loopbackPorts
-    tailnetHttpPort
-    tailnetHttpsPort
+    publicIPv4
     ;
 
   # Same number for the uid and the gid, from modules/ids.nix.
@@ -167,13 +166,11 @@ let
   };
 
   # WHO THE TAILNET LISTENER SERVES. Until this, nothing above the firewall
-  # cared: a packet that reached tailnetHttpsPort by any route got every
+  # cared: a packet that reached the tailnet listener by any route got every
   # tailnet vhost. Now every request there is one of three things:
   #
   #   * A TAILNET PEER — remote_ip in Tailscale's CGNAT range. Served normally.
-  #     caddy runs on the host and the firewall redirects tailscale0's 443 to
-  #     this listener (modules/firewall.nix), so caddy sees the real 100.x,
-  #     over IPv4 and IPv6 alike.
+  #     caddy binds the tailnet address itself, so it sees the real 100.x.
   #
   #   * KUMA, identified by its client certificate. NOT by address: kuma runs
   #     on the host and reaches this listener at the public address, which
@@ -357,10 +354,8 @@ let
 
     # ---- Tailnet-only, below this line -------------------------------------
     #
-    # `tailnet = true` is the ONLY difference: it moves the site off 443 and
-    # onto `tailnetHttpsPort`, a listener the firewall never exposes to the
-    # internet, and the firewall rewrites tailscale0's 443 onto it so the URL
-    # still carries no port. Same certificate as everything above — the names
+    # `tailnet = true` is the ONLY difference: it binds the site to the
+    # tailnet address instead of the public one. Same certificate as everything above — the names
     # are SANs on it, issued over DNS-01, which needs no public A record.
     #
     # Adding one of these to the PUBLIC set is a one-word mistake with no
@@ -543,6 +538,8 @@ let
         "\t# Certificates come from security.acme on the host."
         "\t# See the `tls` directive on each site below."
         "\tadmin off"
+        # Public sites only; tailnet sites bind the tailnet address instead.
+        "\tdefault_bind ${publicIPv4}"
       ]
       # rate_limit is an HTTP handler from a plugin and has no default
       # position, so caddy refuses it without an `order`. Before basic_auth is
@@ -560,8 +557,9 @@ let
         site:
         [
           ""
-          "${site.host}${lib.optionalString (site.tailnet or false) ":${toString tailnetHttpsPort}"} {"
+          "${site.host} {"
         ]
+        ++ lib.optionals (site.tailnet or false) [ "\tbind ${tailnetIPv4}" ]
         # verify_if_given: a client with no certificate (every browser) is
         # unaffected; one that offers a certificate must offer kuma's, or the
         # handshake fails. The pool is that one self-signed cert, so any
@@ -595,17 +593,6 @@ let
           "\trequest_header -X-Real-IP"
           "\trequest_header -True-Client-IP"
           "\trequest_header -Remote-User"
-        ]
-        # HTTP/3 ON THE TAILNET, ADVERTISED ON 443. caddy fills Alt-Svc from
-        # the LISTENER's port, so the tailnet sites would say h3=":8443". udp
-        # 8443 sent directly over the tailnet does not get through — measured
-        # after the deploy that published it, while tcp 8443 direct and udp
-        # 443 redirected by the firewall both did — and a browser following
-        # that advertisement hung exactly as before. 443 is also the port
-        # every tailnet client already uses for these names, so the
-        # advertisement names the path that works.
-        ++ lib.optionals (site.tailnet or false) [
-          "\theader Alt-Svc \"h3=\\\":443\\\"; ma=2592000\""
         ]
         # Zones keyed on {remote_host} — the client IP — so one address's flood
         # cannot exhaust the budget for everyone. Zone names start with the
@@ -874,12 +861,12 @@ let
         )
         ++ [ "}" ]
       ) sites
-      # One block for all of them: a site address with an explicit port gets no
-      # automatic http->https redirect from caddy, and a 404 from the public :80
-      # listener is a worse answer than a redirect. See `tailnetHttpPort`.
+      # http->https for the tailnet address; caddy's automatic redirect would
+      # follow default_bind (the public address) instead.
       ++ lib.optionals (tailnetSites != [ ]) [
         ""
-        "${lib.concatMapStringsSep ", " (s: "http://${s.host}:${toString tailnetHttpPort}") tailnetSites} {"
+        "${lib.concatMapStringsSep ", " (s: "http://${s.host}") tailnetSites} {"
+        "\tbind ${tailnetIPv4}"
         "\tredir https://{host}{uri}"
         "}"
         # A NAME WITH NO SITE IS AN ERROR, not caddy's default empty 200. Kuma
@@ -888,7 +875,8 @@ let
         # host-less address sorts after every named site on the port; a name
         # the certificate does not cover still fails the handshake first.
         ""
-        "https://:${toString tailnetHttpsPort} {"
+        "https:// {"
+        "\tbind ${tailnetIPv4}"
         "\ttls ${certDir}/fullchain.pem ${certDir}/key.pem"
         "\trespond 421"
         "}"

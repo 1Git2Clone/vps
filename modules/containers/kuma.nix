@@ -4,9 +4,8 @@
 # A NATIVE HOST SERVICE since 2026-12-27 (services.uptime-kuma). It listens on 127.0.0.1 only
 # (`infra.loopbackPorts.kuma`), a port the firewall lets caddy's uid alone
 # open. Its monitors leave like any host process: public names resolve to this
-# host's public address, and the tailnet vhosts are probed at
-# https://<name>:8443 with its client certificate (`tailnetCidr` in
-# modules/containers/caddy.nix), since that address is not a tailnet one.
+# host's public address. Tailnet-only names resolve to the tailnet address, so
+# those probes leave from it and caddy sees a tailnet peer.
 #
 # The --add-host pin for smtp.<domain> went with the container: it existed
 # because Docker's embedded DNS shadowed that name with the mailserver's

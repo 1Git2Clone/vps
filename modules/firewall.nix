@@ -6,17 +6,9 @@
 # deliberately similar; the edge firewall is what survives a misconfiguration
 # here, and this is what survives a misconfiguration there.
 #
-# THE FORWARD CHAIN IS WHERE CONTAINER TRAFFIC LIVES. A published container port
-# is DNAT'd in prerouting and then *forwarded* — it never touches the input
-# chain. Docker writes its own accepts into the `ip filter` table, which is a
-# different table from this one, and in nftables every table's chain runs: an
-# accept over there cannot rescue a packet this table drops. So with a
-# policy-drop forward chain and no rules, every container is unreachable and has
-# no egress either.
-#
-# The consequence to keep in mind when adding a service: a published port needs
-# to be in the forward allow-list below, not the input one. Getting that backwards
-# gives you a container the internet can reach but the firewall never authorised.
+# FILTER ONLY, NO NAT. Every service binds the address and port it is reached
+# on (caddy binds the public and the tailnet address separately, forgejo binds
+# 22), and rootless podman uses pasta, so nothing is rewritten or forwarded.
 { config, lib, ... }:
 let
 
@@ -50,9 +42,8 @@ in
   # nf_conntrack_max is only writable once the module is loaded, and
   # systemd-sysctl runs early, hence loading it explicitly.
   #
-  # ponytail: SYNPROXY would take spoofed SYNs out of conntrack entirely, but
-  # it does not compose with docker's DNAT of the published ports on this
-  # same host. Revisit if a flood ever outgrows the numbers above.
+  # shortcut: SYNPROXY would take spoofed SYNs out of conntrack entirely;
+  # revisit if a flood ever outgrows the numbers above.
   boot.kernelModules = [ "nf_conntrack" ];
   boot.kernel.sysctl = {
     "net.netfilter.nf_conntrack_max" = 1048576;
@@ -68,23 +59,8 @@ in
   networking.nftables = {
     enable = true;
 
-    # DO NOT set this back to true.
-    #
-    # The default flushes the ENTIRE nftables ruleset before loading, which
-    # includes the tables docker owns. Docker only builds those when dockerd
-    # starts, so after any reload of this unit — i.e. after any deploy that
-    # touches the firewall — creating a container fails with:
-    #
-    #   Unable to enable DNAT rule: iptables -t nat -A DOCKER ...
-    #   iptables: No chain/target/match by that name
-    #
-    # Running containers keep working, because their rules are already
-    # programmed. It only breaks the NEXT container start, which is why it can
-    # sit latent for several deploys and then take out mail the one time a
-    # container is restarted. Recovery is `systemctl restart docker`.
-    #
-    # With flushing off, the ruleset below deletes and recreates only its own
-    # table and leaves docker's alone.
+    # DO NOT set this back to true: the flush also wipes the tables tailscale
+    # owns. The ruleset below deletes and recreates only its own table.
     flushRuleset = false;
 
     ruleset = ''
@@ -117,52 +93,6 @@ in
           size 65535
         }
 
-        # THE TAILNET'S PORT 443, MOVED ONTO CADDY'S SECOND LISTENER.
-        #
-        # dozzle, grafana and syncthing are ordinary caddy vhosts, but served on
-        # `tailnetHttpsPort` instead of 443 — and that port appears in neither
-        # allow-list below, so the internet cannot reach it while
-        # `iifname tailscale0 accept` can. Rewriting the port here is what lets
-        # the URL stay `https://dozzle.<domain>` with nothing after it.
-        #
-        # A PLAIN `redirect`, because caddy is a host service (since
-        # 2026-12-27, see containers/caddy.nix): the packet is delivered to
-        # caddy's own socket with the client's source untouched, IPv4 and IPv6
-        # alike. Until then caddy was a container, and this chain had to DNAT
-        # to its pinned bridge address to dodge docker-proxy (#43). Docker
-        # 29.10 then started rewriting that source to 172.18.0.1 anyway, and
-        # caddy's tailnet check aborted every tailnet request.
-        #
-        # The side effect, stated plainly: a tailnet client cannot reach the
-        # PUBLIC sites through this host's tailnet address. It never could
-        # usefully — those names resolve to the public IP, so that traffic
-        # arrives on enp1s0 and never passes through here.
-        #
-        # -110, ahead of docker's dstnat chain, so docker can never claim
-        # these ports first while it still runs here.
-        chain prerouting {
-          type nat hook prerouting priority -110; policy accept;
-
-          # HTTP/3 takes the same turn as tcp. Without it, a browser holding
-          # the public listener's `Alt-Svc: h3=":443"` sends QUIC to udp 443
-          # at the tailnet address and lands on the PUBLIC listener — the copy
-          # of git./status. with the admin paths closed.
-          iifname tailscale0 tcp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
-          iifname tailscale0 tcp dport 80 redirect to :${toString config.infra.tailnetHttpPort}
-          iifname tailscale0 udp dport 443 redirect to :${toString config.infra.tailnetHttpsPort}
-
-          # Git over ssh: Forgejo's built-in server, unprivileged on
-          # forgejoSshPort, on 22 for every client (modules/options.nix).
-          tcp dport 22 redirect to :${toString config.infra.forgejoSshPort}
-        }
-
-        # The same turn for this host's own connections to its public names
-        # (kuma's ssh monitor), which never pass prerouting.
-        chain nat-output {
-          type nat hook output priority -110; policy accept;
-          fib daddr type local tcp dport 22 redirect to :${toString config.infra.forgejoSshPort}
-        }
-
         chain input {
           type filter hook input priority filter; policy drop;
 
@@ -175,8 +105,7 @@ in
           # below so a flood of them is not a flood of log lines too.
           ct state invalid drop
 
-          # See `conn_per_source`. Container-to-host traffic arrives on a
-          # bridge and is matched by its own rules further down, never here.
+          # See `conn_per_source`.
           meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
 
           # The SSH tarpit (modules/tarpit.nix): endlessh-go, not an sshd.
@@ -189,42 +118,9 @@ in
           # of falling back to a DERP relay over 443.
           udp dport 41641 ct state new accept
 
-          # PUBLISHED CONTAINER PORTS.
-          #
-          # These are here because the original assumption behind this ruleset —
-          # "a published container port is DNAT'd and forwarded, so it never
-          # touches input" — is FALSE on this host. Docker 29 manages nftables
-          # natively and runs a userland proxy bound to the host port, so a
-          # large share of external traffic to a published port arrives here as
-          # ordinary input with the host's own address as destination:
-          #
-          #   IN=enp1s0 SRC=<client> DST=167.233.24.58 DPT=443 SYN  -> dropped
-          #
-          # The symptom is the nastiest kind: it half works. Some connections
-          # take the DNAT path and succeed, others land on input and are dropped,
-          # so the service looks up from one client and dead from another, and
-          # forgejo's ssh on 22 never worked at all. Check with:
-          #   nft list chain inet nixos-fw input | grep DROP_in
-          #   journalctl -k | grep DROP_in | grep -oE 'DPT=[0-9]+' | sort | uniq -c
-          #
-          # This list therefore mirrors the forward chain, plus 80 and 443,
-          # which caddy, a host service, takes on input alone. Anything a
-          # container publishes to the internet must appear in BOTH.
-          #
-          # WHAT THIS DOES NOT DO: mask PUBLIC IPv4 client addresses. Measured
-          # 2026-09-24 (#30): caddy's per-IP rate limit counted a public
-          # client's real address on 330 of 330 requests (exactly 300 through,
-          # then 429), and docker-mailserver's fail2ban logs and bans real
-          # public addresses — six banned by its postfix jail at the time.
-          #
-          # docker-proxy DOES mask an address whenever it carries the
-          # connection: it reconnects to the container from the bridge
-          # gateway, 172.18.0.1. That happens to IPv6 clients on the public
-          # ports (see "Client addresses" in
-          # docs/src/architecture/access-control.md), and it happened to every
-          # tailnet request while prerouting used `redirect` (#43).
+          # Public services. Forgejo's ssh is 22.
           tcp dport {
-            ${toString config.infra.forgejoSshPort},
+            22,
             25,
             80,
             443,
@@ -258,10 +154,6 @@ in
           # host service cannot walk into forgejo or webmail behind caddy's
           # back, past Anubis and the sign-in.
           #
-          # Matched on the ORIGINAL destination: if docker ever DNATs a
-          # loopback connection in its nat output chain, the packet's own
-          # daddr and dport are already the container's by this hook.
-          #
           # tests/loopback-isolation.nix runs this exact ruleset.
           ${loopbackRules}
 
@@ -269,6 +161,8 @@ in
           # (internal API): a webhook's delivery log shows the response body.
           meta l4proto tcp ct state new ct original ip daddr 127.0.0.0/8 meta skuid ${toString config.infra.serviceId.forgejo} ct original proto-dst != ${toString config.infra.loopbackPorts.forgejo} counter name loopback_refused reject with tcp reset
           meta l4proto tcp ct state new ip6 daddr ::1 meta skuid ${toString config.infra.serviceId.forgejo} reject with tcp reset
+          # Nor the tailnet address: a webhook there is a tailnet peer to caddy.
+          meta l4proto tcp ct state new ip daddr ${config.infra.tailnetIPv4} meta skuid ${toString config.infra.serviceId.forgejo} counter name loopback_refused reject with tcp reset
 
           oifname lo accept
           ct state { established, related } accept
@@ -276,10 +170,10 @@ in
 
 
           # 443 also carries lego's ACME calls and the tailscale DERP fallback.
-          tcp dport { 25, 53, 80, 443, 7844 } ct state new accept
+          tcp dport { 25, 53, 80, 443 } ct state new accept
 
           # 67 is the DHCP client renewing its lease.
-          udp dport { 53, 67, 123, 443, 3478, 7844, 41641 } ct state new accept
+          udp dport { 53, 67, 123, 443, 3478, 41641 } ct state new accept
 
           # See the input chain: this is IPv6's link layer, not a courtesy.
           icmpv6 type {
@@ -298,24 +192,9 @@ in
           counter drop
         }
 
+        # Nothing on this host routes: no bridges, no exit node.
         chain forward {
           type filter hook forward priority filter; policy drop;
-
-          ct state { established, related } accept
-
-
-          # The tailnet reaches every published port: dozzle on 8080 is
-          # tailnet-only precisely because it is absent from the list below.
-          iifname tailscale0 accept
-
-          ct state invalid drop
-
-          # See `conn_per_source`. Published ports reached by docker's DNAT
-          # are counted here; the ones its userland proxy carries, in input.
-          meta nfproto ipv4 ct state new add @conn_per_source { ip saddr ct count over 128 } counter drop
-
-
-          limit rate 10/second burst 50 packets log prefix "DROP_fwd: "
           counter drop
         }
       }

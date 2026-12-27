@@ -1,5 +1,5 @@
 # Forgejo: services.forgejo. HTTP on 127.0.0.1 for caddy; git over ssh from
-# its built-in server on forgejoSshPort, which the firewall redirects 22 to.
+# its built-in server on 22 (CAP_NET_BIND_SERVICE; host sshd is tailnet:2222).
 # Data keeps the container's layout under /var/lib/forgejo (gitea/, git/, ssh/).
 {
   config,
@@ -38,7 +38,7 @@ in
         SSH_DOMAIN = fqdn;
         SSH_PORT = 22;
         START_SSH_SERVER = true;
-        SSH_LISTEN_PORT = config.infra.forgejoSshPort;
+        SSH_LISTEN_PORT = 22;
         BUILTIN_SSH_SERVER_USER = "git";
         SSH_SERVER_HOST_KEYS = lib.concatMapStringsSep "," (t: "${root}/ssh/ssh_host_${t}_key") [
           "ed25519"
@@ -71,8 +71,14 @@ in
       mailer.ENABLED = false;
       openid.ENABLE_OPENID_SIGNIN = false;
       oauth2_client.ENABLE_AUTO_REGISTRATION = false;
-      # A host name, not 127.0.0.1; the firewall limits Forgejo's uid to its
-      # own port and the hook's on loopback.
     };
+  };
+
+  # Upstream empties the bounding set; 22 needs this one capability, and
+  # outside a user namespace (PrivateUsers' caps don't reach the host netns).
+  systemd.services.forgejo.serviceConfig = {
+    AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+    CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
+    PrivateUsers = lib.mkForce false;
   };
 }

@@ -181,51 +181,6 @@ in
       '';
     };
 
-    tailnetHttpsPort = lib.mkOption {
-      type = lib.types.port;
-      default = 8443;
-      description = ''
-        Caddy's SECOND https listener, carrying the vhosts that are meant for
-        the tailnet alone — grafana, music, search, syncthing, webmail,
-        and the admin side of status and git. Two places must agree on it: caddy listens on it, and the
-        firewall's prerouting chain redirects tailscale0's port 443 to it,
-        which is what lets the URL be `https://dozzle.<domain>` with no port
-        in it.
-
-        caddy binds it on every address and it is kept private exactly the
-        way grafana:3000 is — by its ABSENCE from the
-        firewall's public allow-lists, not by a bind address. Behind that,
-        caddy itself refuses every peer that is neither a tailnet address nor
-        kuma's client certificate (`tailnetCidr` in containers/caddy.nix).
-      '';
-    };
-
-    tailnetHttpPort = lib.mkOption {
-      type = lib.types.port;
-      default = 8880;
-      description = ''
-        The plain-http half of `tailnetHttpsPort`, serving nothing but a
-        redirect to https.
-
-        It exists because a site address with an explicit port makes caddy skip
-        the http->https redirect it adds for every other site. Without it a
-        browser that still tries http first lands on the PUBLIC :80 listener,
-        which has no site for these names and answers 404 — the confusing
-        failure, not the obvious one.
-      '';
-    };
-
-    forgejoSshPort = lib.mkOption {
-      type = lib.types.port;
-      default = 10022;
-      description = ''
-        Where Forgejo's built-in SSH server listens. Clone URLs say 22: the
-        firewall redirects 22 here, from outside (prerouting) and from this
-        host itself (nat output), so the server needs no capability to bind a
-        low port. The host's own sshd is on 2222, tailnet only.
-      '';
-    };
-
     adminOrg = lib.mkOption {
       type = lib.types.str;
       default = "staff";
