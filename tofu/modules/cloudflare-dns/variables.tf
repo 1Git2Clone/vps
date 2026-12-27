@@ -59,16 +59,15 @@ variable "tailnet_ipv4" {
 variable "tailnet_subdomains" {
   description = <<-EOT
     Subdomains served over the tailnet ALONE. Deliberately not in
-    `var.subdomains`: caddy answers these on a second listener that neither
-    firewall exposes, so a public A record would not merely be useless, it would
-    hand the internet a name that connects and then hangs.
+    `var.subdomains`: caddy answers these on the tailnet address only, so a
+    public A record would hand the internet a name that connects and then hangs.
 
     Must agree with the tailnet sites in modules/containers/caddy.nix and with
     infra.certSubdomains — the certificate covers them, and DNS-01 needs no
     record of their own to issue it.
   EOT
   type        = set(string)
-  default     = ["admin", "auth", "dozzle", "grafana", "music", "search", "sillytavern", "syncthing"]
+  default     = ["admin", "auth", "grafana", "music", "search", "sillytavern", "syncthing"]
 }
 
 variable "dkim_cloudflare_key" {

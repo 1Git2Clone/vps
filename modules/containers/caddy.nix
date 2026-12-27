@@ -510,7 +510,7 @@ let
   zoneName = site: site.host + lib.optionalString (site.tailnet or false) "-tailnet";
 
   # HALF-PUBLIC NAMES: served on both listeners, public and tailnet. The
-  # tailnet-only names (dozzle, grafana, music, …) need nothing special —
+  # tailnet-only names (grafana, music, …) need nothing special —
   # their public A record already points at the tailnet address, which only
   # the tailnet can reach. These cannot: the internet must keep getting the
   # public address. So tailnet devices are handed the tailnet address by

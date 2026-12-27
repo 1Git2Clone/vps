@@ -2,7 +2,7 @@
 // Tailnet policy file
 // =============================================================================
 // Rendered by tofu/tailscale.tf. ${vps_ipv4} comes from var.tailnet_ipv4, the
-// same value the dozzle/grafana/syncthing A records use, so there is one
+// same value the grafana/syncthing A records use, so there is one
 // address here and not a second copy to drift.
 //
 // HuJSON: comments survive the apply and show up in the admin console, so this
@@ -12,8 +12,8 @@
 // — that is how every tailnet-only service is kept private, by the ABSENCE of
 // an internet rule rather than by a bind address. The consequence is that the
 // tailnet is one flat trust zone: anything on it reaches sshd on 2222,
-// pgbouncer on 6432, tempo's OTLP receivers, grafana, dozzle and syncthing's
-// GUI. One compromised phone is the whole estate. nftables cannot tell tailnet
+// caddy's tailnet sites and syncthing's GUI. One compromised phone is the
+// whole estate. nftables cannot tell tailnet
 // peers apart; this file is the only layer that can.
 {
 	// The VPS by address rather than by tag, so the rules below are readable
@@ -111,37 +111,26 @@
 		//   53    the split-DNS resolver (udp and tcp), which answers the
 		//         half-public names git.<domain> and status.<domain> with
 		//         this box's tailnet address — see tofu/tailscale.tf
-		//   80    redirected to tailnetHttpPort by the firewall's prerouting
-		//   443   redirected to tailnetHttpsPort the same way — this is what
-		//         makes https://dozzle.<domain> work with no port in the URL.
-		//         The ACL sees the port the CLIENT sent, before the rewrite, so
-		//         443 is the one that has to be listed and 8443 is a courtesy.
-		//   3000  grafana, host networking
-		//   8080  dozzle direct, the path that still works when caddy is the
-		//         broken part
+		//   80    caddy's tailnet listener (http -> https), bound to the
+		//   443   tailnet address itself, no NAT
 		//   8384  syncthing's GUI
 		//   22000 syncthing's sync protocol, tcp and QUIC. The GUI port alone
 		//         looks healthy while nothing syncs: from 2026-09-20, when the
 		//         tag took the VPS out of `autogroup:self`, until this was
 		//         added, every peer's connection to the VPS was dropped here.
-		//   8443  caddy's tailnet listener, reachable directly as well as via
-		//   8880  the redirect above
 		//   993   imaps, and 465/587 submission. Split DNS hands tailnet devices
 		//   465   the tailnet address for mail.<domain> (it is half-public since
 		//   587   webmail went tailnet-only, 2026-10-21), so their mail clients
 		//         connect HERE; without these, IMAP times out on the tailnet
 		//         while the same ports are open to the whole internet.
 		//
-		// DELIBERATELY ABSENT: 6432 (pgbouncer) and 4317/4318 (tempo's OTLP
-		// receivers). Both bind 0.0.0.0 and are reached by the discord bot over
-		// the docker bridge, not from the tailnet — the input chain has a
-		// separate rule for that, scoped to botSubnet. Nothing on the tailnet
-		// has ever needed them; if a debugging session does, add them here
-		// rather than reaching for `tailscale up --shields-up` on a laptop.
+		// DELIBERATELY ABSENT: 6432 (pgbouncer), 4317/4318 (tempo's OTLP) and
+		// 3000 (grafana). All bind 127.0.0.1 for host services; nothing on the
+		// tailnet reaches them, and this keeps it that way if one ever widens.
 		{
 			"action": "accept",
 			"src": ["1git2clone@github"],
-			"dst": ["tag:vps:22,53,80,443,465,587,993,2222,3000,8080,8384,8443,8880,22000"],
+			"dst": ["tag:vps:22,53,80,443,465,587,993,2222,8384,22000"],
 		},
 
 		// tag:friends-ssh IS A DESTINATION ONLY. Those machines are here to be
@@ -292,8 +281,6 @@
 				// Mail clients, which split DNS sends here for mail.<domain>.
 				"vps:993",
 				"vps:587",
-				// dozzle direct, for when caddy is what broke.
-				"vps:8080",
 				// syncthing's sync port. Without it the GUI still answers and
 				// the VPS silently stops syncing with every device.
 				"vps:22000",
@@ -304,8 +291,8 @@
 			],
 			"deny": [
 %{~ if vps_tagged}
-				// pgbouncer and tempo are for the bot over the docker bridge.
-				// A tailnet peer reaching postgres is the shape of the incident
+				// pgbouncer and tempo are loopback-only, for the bot. A tailnet
+				// peer reaching postgres is the shape of the incident
 				// this file exists to make impossible.
 				//
 				// OMITTED WHEN var.vps_is_tagged IS FALSE, and only then. These
@@ -349,10 +336,7 @@
 				"vps:3000",
 				"vps:4317",
 				"vps:6432",
-				"vps:8080",
 				"vps:8384",
-				"vps:8443",
-				"vps:8880",
 				"vps:22000",
 				"tag:friends-ssh:22",
 				"100.111.243.14:22",

@@ -16,7 +16,7 @@
   #                       THE TAILNET when it goes offline. Left at the default,
   #                       this VPS would delete itself from the tailnet on every
   #                       reboot and come back as a new node — new tailnet
-  #                       address, so the dozzle/grafana/syncthing A records and
+  #                       address, so the grafana/syncthing A records and
   #                       the `vps` host in the policy file would both point at
   #                       nothing. Buried inside the encrypted blob, that is a
   #                       one-character mistake nobody can review.

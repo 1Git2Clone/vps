@@ -46,7 +46,6 @@ in
         # because DNS-01 never needs a name to resolve publicly or a port to be
         # reachable — see modules/containers/caddy.nix.
         "auth"
-        "dozzle"
         "grafana"
         "admin"
         "sillytavern"
@@ -107,10 +106,9 @@ in
         unaffected and the old account simply goes unused — but it is a real
         change at Let's Encrypt and not only a string in this file.
 
-        Three places follow it, and only two are NixOS: security.acme's default
-        contact, dozzle's admin user record, and — by hand, because it is a
-        different tool — var.caa_iodef in tofu/modules/cloudflare-dns. Keep that
-        one equal to this.
+        Two places follow it: security.acme's default contact and — by hand,
+        because it is a different tool — var.caa_iodef in
+        tofu/modules/cloudflare-dns. Keep that one equal to this.
       '';
     };
 

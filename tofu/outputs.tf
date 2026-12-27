@@ -41,14 +41,3 @@ output "dnssec_ds_parts" {
     public_key       = cloudflare_zone_dnssec.main.public_key
   }
 }
-
-output "runner_ipv4s" {
-  description = <<-EOT
-    The live runners' public IPv4s, by server name. Read this after an apply
-    that replaced a box: the new address has to be copied into BOTH
-    var.runner_ipv4s (the cloud firewall) and infra.runnerIPv4s in
-    modules/options.nix (the VPS's nftables output chain), and the VPS
-    redeployed, before `ssh -J vps` works again.
-  EOT
-  value       = { for name, srv in hcloud_server.runner : name => srv.ipv4_address }
-}

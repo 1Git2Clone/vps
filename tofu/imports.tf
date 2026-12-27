@@ -74,7 +74,6 @@ locals {
   dns_tailnet_records = {
     admin       = "c818f5fc4f5d120a5610305a70740c08"
     auth        = "9d35110a1748b90d1ae117c8487aec89"
-    dozzle      = "3ab68becc67f0b5cfa1270091b18b720"
     grafana     = "007693e357dd0d4a75056a3e42882ad8"
     music       = "e4aea113292b407283fcbb447abe723f"
     search      = "77ca2c34bc4fe585462349a4e0cd76b8"
@@ -119,29 +118,6 @@ import {
 import {
   to = hcloud_rdns.primary_ipv4
   id = "p-134632948-167.233.24.58"
-}
-
-# The runner's cloud firewall, and its attachment by the same id — the same
-# pairing module.hetzner-firewall uses below. THESE TWO HAD NO BLOCK until now:
-# `tofu state list` returned thirty resources and this file declared thirty, but
-# NOT THE SAME THIRTY, and the counts matching by coincidence is what let the gap
-# survive under a header claiming this file "cannot forget one".
-#
-# Recovering without them does not fail, which is the problem. It proposes
-# CREATING a second firewall and attaching it, leaving the real one attached to
-# the runner and unmanaged — so the next tightening of the ingress rules would
-# land on a copy that filters nothing, while the plan reads clean.
-import {
-  to = hcloud_firewall.runner
-  id = "11645120"
-}
-
-# Only while a runner exists: an attachment applied to no server is nothing
-# to import. See the runner's import at the bottom.
-import {
-  for_each = length(var.runner_names) > 0 ? toset(["runner"]) : toset([])
-  to       = hcloud_firewall_attachment.runner[0]
-  id       = "11645120"
 }
 
 import {
@@ -269,35 +245,4 @@ import {
 import {
   to = module.dns.cloudflare_dns_record.bsky
   id = "${var.cloudflare_zone_id}/49002efb9babb52cd5dc5a207fb42cd0"
-}
-
-# The CI runner, created in the console on 2026-09-18 and adopted here. Its
-# primary IPs are deliberately NOT imported: server.tf declares no public_net
-# block for this box, so there is nothing for them to be imported into. They
-# stay Hetzner-managed and auto-delete with the server, which is the right
-# lifecycle for an address that carries neither DNS nor a PTR.
-#
-# GUARDED BY var.runner_names, like the resource. The runner was deleted on
-# 2026-12-18 to save money (its IPv4 kept, outside tofu), and an import naming
-# a server that no longer exists fails every plan. With "forgejo-runner" out
-# of runner_names there is no instance to import into; put it back and this
-# is live again (with the NEW server's id here, not this one).
-import {
-  for_each = contains(var.runner_names, "forgejo-runner") ? toset(["forgejo-runner"]) : toset([])
-  to       = hcloud_server.runner[each.key]
-  id       = "166488672"
-}
-
-# THE RUNNER BECAME A for_each. Its state address changed from
-# hcloud_server.runner to hcloud_server.runner["forgejo-runner"], and without
-# this block tofu reads that as "destroy one server, create another" — which on
-# a delete-protected box fails the apply outright, and on an unprotected one
-# would have destroyed a limited-availability CX server to rename a state key.
-#
-# A `moved` block rather than a hand-run `tofu state mv`: the migration lives in
-# the repo, applies itself on the next plan, and is still correct for anyone
-# planning from a state that has already moved (it becomes a no-op).
-moved {
-  from = hcloud_server.runner
-  to   = hcloud_server.runner["forgejo-runner"]
 }
