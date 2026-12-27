@@ -89,6 +89,10 @@ in
       # 7 (searxng), 8 (kuma) and 9 (navidrome): retired, upstream modules own
       # their users.
       forgejo = 10;
+      # Rootless podman (modules/containers/default.nix) and mc-router.
+      minecraft = 11;
+      mc-router = 12;
+      webmail = 13;
     };
 
     infra.serviceId = ids;

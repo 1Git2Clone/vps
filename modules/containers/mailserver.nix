@@ -1,5 +1,5 @@
 # Mail: simple-nixos-mailserver (Postfix, Dovecot, Rspamd) for one mailbox.
-# Webmail is still the roundcube container until it is replaced.
+# Webmail is still the roundcube container (rootless) until it is replaced.
 {
   config,
   lib,
@@ -8,7 +8,7 @@
 }:
 
 let
-  inherit (config.infra) domain proxyNetwork;
+  inherit (config.infra) domain;
   hostname = "smtp.${domain}";
   me = "ivan@${domain}";
 
@@ -20,7 +20,7 @@ let
 
   managesieve = pkgs.writeText "managesieve.php" ''
     <?php
-    $config['managesieve_host'] = 'tls://mailserver:4190';
+    $config['managesieve_host'] = 'tls://${hostname}:4190';
     $config['managesieve_conn_options'] = [
         'ssl' => [
             'verify_peer' => true,
@@ -33,7 +33,8 @@ let
   apacheRemoteIp = pkgs.writeText "remoteip.conf" ''
     LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so
     RemoteIPHeader X-Forwarded-For
-    RemoteIPInternalProxy 172.16.0.0/12
+    # caddy, through pasta's port forward.
+    RemoteIPInternalProxy 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 169.254.0.0/16
     LogFormat "%a %l %u %t \"%r\" %>s %O \"%{Referer}i\" \"%{User-Agent}i\"" combined
     LogFormat "%v:%p %a %l %u %t \"%r\" %>s %O \"%{Referer}i\" \"%{User-Agent}i\"" vhost_combined
   '';
@@ -44,9 +45,12 @@ in
     email_ivan_password_hash.owner = "dovecot2";
     email_dkim_private_key.owner = "rspamd";
   };
-  sops.templates."roundcube.env".content = ''
-    ROUNDCUBEMAIL_DES_KEY=${config.sops.placeholder.email_roundcube_des_key}
-  '';
+  sops.templates."roundcube.env" = {
+    owner = "webmail";
+    content = ''
+      ROUNDCUBEMAIL_DES_KEY=${config.sops.placeholder.email_roundcube_des_key}
+    '';
+  };
 
   mailserver = {
     enable = true;
@@ -81,7 +85,7 @@ in
       # CVE-2026-109618/109619), and the host kept the 10-21 pull with 8.4.26.
       #
       # Bump with: curl -sS 'https://hub.docker.com/v2/repositories/roundcube/roundcubemail/tags?page_size=20&ordering=last_updated'
-      image = "roundcube/roundcubemail:1.7.6-apache@sha256:d23169b8bbb99b5e75adcd502b627d6f29e60833a7053a12e4ff133468c2e5b4";
+      image = "docker.io/roundcube/roundcubemail:1.7.6-apache@sha256:d23169b8bbb99b5e75adcd502b627d6f29e60833a7053a12e4ff133468c2e5b4";
       # Loopback only, for caddy on the host; see infra.loopbackPorts.
       ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.webmail}:80" ];
 
@@ -113,15 +117,20 @@ in
 
       environmentFiles = [ config.sops.templates."roundcube.env".path ];
 
+      podman.user = "webmail";
       volumes = [
-        "roundcube_db:/var/roundcube/db"
-        "roundcube_config:/var/roundcube/config"
-        # Nested inside the volume above; docker mounts by destination depth.
+        "/var/lib/webmail/db:/var/roundcube/db"
+        "/var/lib/webmail/config:/var/roundcube/config"
+        # Nested inside the mount above; mounted by destination depth.
         "${managesieve}:/var/roundcube/config/managesieve.php:ro"
         "${apacheRemoteIp}:/etc/apache2/conf-enabled/remoteip.conf:ro"
       ];
 
-      networks = [ proxyNetwork ];
+      # The mail host's name must reach the host, not pasta's copy of its IP.
+      extraOptions = [
+        "--add-host=${hostname}:host-gateway"
+        "--memory=512m"
+      ];
     };
   };
 }

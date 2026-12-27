@@ -62,8 +62,9 @@ in
       # mailserver is unaffected: it still runs as root and keeps DAC_OVERRIDE.
       group = "caddy";
       reloadServices = [
-        "docker-caddy.service"
-        "docker-mailserver.service"
+        "caddy.service"
+        "postfix.service"
+        "dovecot.service"
       ];
     };
   };

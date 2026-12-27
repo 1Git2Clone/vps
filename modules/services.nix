@@ -136,5 +136,4 @@
       };
     };
   };
-  virtualisation.docker.enable = true;
 }
