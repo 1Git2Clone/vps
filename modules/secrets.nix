@@ -126,6 +126,9 @@
       grafana_admin_password = {
         key = "grafana/admin_password";
       };
+      grafana_secret_key = {
+        key = "grafana/secret_key";
+      };
 
       # === Kuma ===
       # Only the out-of-band probe. uptime-kuma itself has no way to seed its
