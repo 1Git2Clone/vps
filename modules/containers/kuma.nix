@@ -7,10 +7,6 @@
 # host's public address. Tailnet-only names resolve to the tailnet address, so
 # those probes leave from it and caddy sees a tailnet peer.
 #
-# The --add-host pin for smtp.<domain> went with the container: it existed
-# because Docker's embedded DNS shadowed that name with the mailserver's
-# bridge address. The host resolver has no such entry.
-#
 # Reached only through caddy. The public status page is
 # status.<domain>. The admin dashboard and login are tailnet-only: caddy
 # closes /socket.io/ on the public listener and opens it on the tailnet copy

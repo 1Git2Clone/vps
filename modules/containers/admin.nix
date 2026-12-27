@@ -43,19 +43,17 @@
 # changed whose; a change made in Forgejo directly is noticed within a
 # minute and logged as such, by an unknown hand.
 #
-# THE MINECRAFT SECTION is scripts/rcon.sh on a web page: pick a world, type a
-# command. What it can do, and the reason for each piece:
+# THE MINECRAFT SECTION: pick a world, type a command. What it can do, and
+# the reason for each piece:
 #
-#   * RCON. It is on `mcNetwork` and dials each world as <container>:25575,
-#     with the same per-world passwords the worlds take, as an env file. A
-#     sleeping world's container does not exist, so its name does not resolve:
-#     that is how the page tells "asleep" from "up".
+#   * RCON. It dials each world's loopback RCON port (infra.loopbackPorts,
+#     admin's uid alone), with the same per-world passwords the worlds take,
+#     as an env file. A sleeping world refuses the connection.
 #
 #   * WAKE AND SLEEP through minecraft-scaler, exactly as mc-router does, so
 #     the cap of two and the backup's hold apply unchanged (a refused start is
-#     a 409 the page shows). That is why it has a pinned address,
-#     `adminAddress`, which the firewall and the scaler admit next to
-#     mc-router's. It cannot start or stop anything but the worlds.
+#     a 409 the page shows). The scaler's loopback port admits admin's uid
+#     next to mc-router's. It cannot start or stop anything but the worlds.
 #
 #   * RELOAD MC-ROUTER'S ALLOWLIST after a whitelist change, when nobody is on
 #     (the restart drops everyone). The page only
@@ -74,7 +72,7 @@ let
 
   inherit (config.virtualisation.oci-containers) containers;
 
-  # minecraft is mc1, minecraftN is mcN: the names the docs and rcon.sh use,
+  # minecraft is mc1, minecraftN is mcN: the names the docs use,
   # and each world's pack directory (packs/default.nix).
   shortName = w: if w == "minecraft" then "mc1" else "mc" + lib.removePrefix "minecraft" w;
 

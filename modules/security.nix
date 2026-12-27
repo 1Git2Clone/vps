@@ -3,8 +3,7 @@
     # sudo takes hutao's password, and no agent is ever forwarded to the box.
     # deploy-rs asks for the password once per deploy (interactiveSudo in
     # flake.nix) and pipes it to every sudo, so the automatic rollback still
-    # never stops to ask. By hand, `ssh -t` gives sudo a terminal to prompt on;
-    # scripts/rcon.sh does the same.
+    # never stops to ask. By hand, `ssh -t` gives sudo a terminal to prompt on.
     #
     # A shell as hutao without the password (say, something that wrote hutao's
     # authorized_keys) no longer gets root through sudo.

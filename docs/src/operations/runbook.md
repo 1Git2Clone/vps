@@ -93,30 +93,21 @@ leaves (see [Services](../architecture/services.md#worlds-on-demand-at-most-two-
 By hand, it is plain systemd, and the cap of two still applies:
 
 ```sh
-systemctl list-units 'docker-minecraft*'          # which worlds are up
-sudo systemctl stop docker-minecraft2             # free a slot
-sudo systemctl start docker-minecraft2            # silently skipped at the cap
-journalctl -u docker-minecraft2 | grep minecraft-cap   # ...and this says why
-journalctl -u minecraft-scaler -u docker-mc-router     # wake/sleep traffic
+systemctl list-units 'podman-minecraft*'          # which worlds are up
+sudo systemctl stop podman-minecraft2             # free a slot
+sudo systemctl start podman-minecraft2            # silently skipped at the cap
+journalctl -u podman-minecraft2 | grep minecraft-cap   # ...and this says why
+journalctl -u minecraft-scaler -u mc-router       # wake/sleep traffic
 ```
 
-**Any world's console** is `scripts/rcon.sh`, run from your machine with your
-own `SSH_AUTH_SOCK`. It wakes a sleeping world for the command and puts it back
-to sleep after:
+**Any world's console** is the RCON page on `admin.<domain>`. It wakes a
+sleeping world for the command and puts it back to sleep after.
 
-```sh
-scripts/rcon.sh mc4 whitelist add <name>    # mc1 to mc5
-scripts/rcon.sh mc1 list
-```
-
-**Adding a friend** is `scripts/rcon.sh <world> whitelist add <name>`. mc-router
-reads who may wake a world only at start, so the script restarts it after a
-whitelist change, but only when nobody is on, because the restart drops
-everyone connected. If someone is, it says so: run
-`sudo systemctl restart docker-mc-router` later. Until then the friend can
-join a world that is already up, just not wake one. `journalctl -u
-docker-mc-router | grep allow-deny` prints how many players may wake a world.
-An in-game `/whitelist add` needs the same restart.
+**Adding a friend** is `whitelist add <name>` there. mc-router reads who may
+wake a world only at start, so the page restarts it after a whitelist change.
+`journalctl -u mc-router | grep allow-deny` prints how many players may wake a
+world. An in-game `/whitelist add` needs `sudo systemctl restart mc-router`
+(it drops everyone connected).
 
 A world started by hand, or one left running by a deploy, has nobody connected
 through mc-router, so it never gets the idle stop. Stop it when you are done.

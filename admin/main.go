@@ -141,10 +141,9 @@ func main() {
 	go s.watchChain(time.Hour)
 	go s.watchRoles(time.Minute)
 
-	// A graceful stop: on SIGTERM (docker stop, a deploy, a reboot) take no
-	// new requests, let those in flight finish, close the database, exit 0.
-	// 8s, under docker's 10s before SIGKILL; a command still waking a world
-	// by then is cut off, as it would have been anyway.
+	// A graceful stop: on SIGTERM (a deploy, a reboot) take no new requests,
+	// let those in flight finish, close the database, exit 0. 8s; a command
+	// still waking a world by then is cut off.
 	srv := &http.Server{Addr: addr, Handler: s.routes()}
 	stopping, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	stopped := make(chan struct{})

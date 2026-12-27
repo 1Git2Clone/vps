@@ -23,8 +23,8 @@
       url = "git+https://git.hu-tao.dev/hutao/mcopts";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Official SillyTavern UI extensions. Sources are copied into a writable
-    # Docker volume, and refreshed only when their lockfile pins change.
+    # Official SillyTavern UI extensions. Sources are copied into its writable
+    # state directory, and refreshed only when their lockfile pins change.
     st-promptinspect = {
       url = "github:SillyTavern/Extension-PromptInspector";
       flake = false;
@@ -194,47 +194,9 @@
             magicRollback = true;
             autoRollback = true;
 
-            # Long enough for every container to be recreated on a config change,
+            # Long enough for every service to restart on a config change,
             # short enough that a hung activation is not an outage.
             confirmTimeout = 120;
-
-            # 15 minutes, raised from 300s for the serenity-bot image build.
-            #
-            # That build runs INSIDE activation: serenity-bot-image.service is a
-            # Type=oneshot wanted by multi-user.target, so switch-to-configuration
-            # starts it and blocks on a Rust release build. Upstream's Dockerfile
-            # has no cargo-chef layer — `COPY . .` then `cargo build` — so EVERY
-            # rev bump invalidates the whole build, not just the first one.
-            #
-            # MEASURED on this host, 2026-09-04, cold cache including the
-            # rust:1.94-bullseye and debian:bullseye-slim pulls: 3m28s
-            # (cargo itself 3m03s). 900s is ~4x that.
-            #
-            # An earlier version of this comment guessed "tens of minutes" and set
-            # 2100s. That was wrong by an order of magnitude, and the guess is why
-            # the number is now written down with a date next to it: 300s would
-            # have very nearly worked, at about 17% headroom, which is too thin
-            # for a slower network or a loaded box but nowhere near needing 35
-            # minutes. Re-measure rather than re-guess if the build grows.
-            #
-            # Deliberately LONGER than the build unit's own TimeoutStartSec
-            # (10min, in modules/containers/serenity-bot.nix). That unit only
-            # covers the boot path now, but an overrun there should still read as
-            # "serenity-bot-image.service: Start operation timed out" rather than
-            # an unexplained rollback. Keep the ordering if either number moves.
-            #
-            # This timeout is what bounds the build on a DEPLOY, because the build
-            # happens in the activation script itself — deliberately, since that
-            # is the one phase of a switch where the old container is still
-            # serving (see the phase list in modules/containers/serenity-bot.nix).
-            # Activation therefore still WAITS for the compile, which is why this
-            # number stays where it is; the bot just does not go down for it.
-            #
-            # The cost is still borne by every deploy, so the durable fix stands:
-            # build the image off-box — same architecture, so a native build here
-            # and a pushed closure there, not a cross-compile — and ship it as an
-            # imageFile so activation only does `docker load`.
-            activationTimeout = 900;
           };
         };
       };

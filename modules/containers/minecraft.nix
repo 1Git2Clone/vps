@@ -59,7 +59,7 @@ let
     "minecraft5"
   ];
 
-  # Docker's default stop grace is 10s. A large world does not finish saving in
+  # podman's default stop grace is 10s. A large world does not finish saving in
   # 10s, and the weekly backup stops the server — a SIGKILL mid-save is how
   # worlds get corrupted. The server saves and exits well inside this.
   # World 1's chat bridge channel (Discord: right-click the channel, Copy
@@ -70,7 +70,7 @@ let
     "--security-opt=no-new-privileges:true"
     # exec: mods unpack their native libraries into /tmp and load them from
     # there (netty's epoll and tcnative, krypton's compression, voxy's zstd).
-    # Docker's tmpfs default is noexec, and with it every one of those fell
+    # podman's tmpfs default is noexec, and with it every one of those fell
     # back to slower Java, which the start log says outright ("check volume
     # for noexec flag"). noexec was no boundary anyway: /data is an ordinary
     # exec mount, and mod code can write and load a library there just the

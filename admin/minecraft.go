@@ -40,7 +40,7 @@ type WorldStatus struct {
 }
 
 // wakeTries times wakeEvery is how long a woken world gets to answer RCON:
-// three minutes, as in scripts/rcon.sh.
+// three minutes, mc-router's AUTO_SCALE_WEBHOOK_WAKE_TIMEOUT.
 var (
 	wakeTries = 90
 	wakeEvery = 2 * time.Second
@@ -169,7 +169,7 @@ func (s *server) minecraftRCON(w http.ResponseWriter, r *http.Request) {
 	s.runAsUser(w, userFrom(r), wd, command)
 }
 
-// execute is rcon.sh's main: wake if asleep, run, and reload the allowlist
+// execute wakes the world if asleep, runs the command, and reloads the allowlist
 // after a whitelist change. The caller holds s.mu. A world the page woke goes
 // back to sleep sleepAfter after its last command (sleepLater).
 func (s *server) execute(wd World, command string) (string, error) {

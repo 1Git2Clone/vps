@@ -12,7 +12,7 @@
 #
 #   APPEND ONLY. Never renumber, never reuse a retired offset.
 #
-# These numbers end up in file ownership on disk — in docker volumes, in restic
+# These numbers end up in file ownership on disk — in /var/lib, in restic
 # snapshots, on the ACME certificate directory. Changing one does not migrate
 # anything; it orphans it, and the failure is a permission error at some later
 # date rather than at the moment of the edit.

@@ -28,7 +28,7 @@ in
     serviceConfig = {
       Type = "oneshot";
 
-      # ponytail: still root; /var/lib/pages is root-owned from the docker days.
+      # shortcut: still root; /var/lib/pages is root-owned from the docker days.
       # A DynamicUser= needs a chown of it first.
       User = "root";
 

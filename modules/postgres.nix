@@ -1,12 +1,8 @@
 # ==============================================================================
 # PostgreSQL — on the host, behind pgbouncer
 # ==============================================================================
-# The first database on this box, and the first service whose data is NOT a
-# named docker volume. That breaks the invariant modules/containers/default.nix
-# relies on ("restic backs up /var/lib/docker/volumes wholesale, so a new
-# service is covered the moment it declares a volume"), so the backup below is
-# not optional — it is the only thing covering this data, and its path is in
-# modules/backups.nix. A file-level copy of a live PGDATA would not restore
+# The backup below is not optional — restic does not read PGDATA, so the dump
+# is the only thing covering this data, and its path is in modules/backups.nix. A file-level copy of a live PGDATA would not restore
 # cleanly anyway; dumps are the right artifact, not a workaround.
 #
 # On the host rather than in a container so a second service can share it
@@ -184,8 +180,7 @@ in
     # `databases` left at its default [] flips `backupAll`, which runs
     # pg_dumpall. That is the point: it covers EVERY database on this host,
     # including ones added years from now, so a future service is backed up the
-    # moment it declares a database. Same "nothing to remember to add to a path
-    # list" invariant that /var/lib/docker/volumes gives the container services.
+    # moment it declares a database, with nothing to add to a path list.
     #
     # pg_dumpall also emits globals — roles and their SCRAM verifiers — so a
     # restore brings the accounts back with the data. The rest of a service's

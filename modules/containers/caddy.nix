@@ -74,8 +74,7 @@ let
   # A container's loopback port, for Caddyfile lines built as strings.
   loopback = name: "127.0.0.1:${toString loopbackPorts.${name}}";
 
-  # Where the pages volume is bind-mounted for this unit. The volume itself is
-  # under /var/lib/docker, which only root can traverse.
+  # Where /var/lib/pages is bind-mounted for this unit.
   pagesRoot = "/srv/pages";
 
   # HSTS, emitted on EVERY site block below — caddy adds nothing of the sort on
@@ -111,8 +110,7 @@ let
   # Per-IP zones, plus two shared ones (downloads, anonymous tool traffic):
   #
   #   * SITE-WIDE — a flood brake. `rateLimit` overrides the numbers. Exempt:
-  #     private ranges (every docker bridge, so anything hairpinning through
-  #     a bridge gateway), this host's own public address (kuma's probes,
+  #     private ranges and this host's own public address (kuma's probes,
   #     renovate and pages-pull reach every name through it). None of those is an attacker, and throttling them is
   #     a self-inflicted outage.
   #
@@ -177,9 +175,7 @@ let
   #     every other host process shares. An address allow-list for kuma would
   #     be an allow-list for all of them.
   #
-  #   * ANYONE ELSE — aborted, the connection closed with no response. No
-  #     container can reach this port since kuma left Docker; the firewall
-  #     rule that let the proxy bridge in went with it.
+  #   * ANYONE ELSE — aborted, the connection closed with no response.
   #
   # KUMA GETS A HEALTH CHECK AND NOTHING ELSE, so its key opens nothing worth
   # stealing: GET/HEAD only, credentials stripped, every path rewritten to the
@@ -580,7 +576,7 @@ let
         ++ [
           "\theader ${hsts}"
           # THE ONE PLACE THE REAL CLIENT ADDRESS IS RECORDED. Every upstream's
-          # peer is caddy, so their own logs read 172.18.0.x — the php2shell
+          # peer is caddy, so their own logs read 127.0.0.1 — the php2shell
           # audit (2026-10-21) could only tell users from scanners by user
           # agent. To the journal (`journalctl -u caddy`), JSON, with
           # Authorization and Cookie redacted by caddy's default.
@@ -980,9 +976,8 @@ in
         StateDirectory = "caddy";
         StateDirectoryMode = "0700";
 
-        # Read-only, and written only by pages-pull. The volume lives under
-        # /var/lib/docker, which caddy's uid cannot traverse; systemd mounts it
-        # as root before dropping to caddy. `-`: a missing volume means every
+        # Read-only, and written only by pages-pull (root-owned). `-`: a
+        # missing directory means every
         # pages URL 404s, not that caddy and every site with it fails to start.
         BindReadOnlyPaths = [ "-/var/lib/pages:${pagesRoot}" ];
 

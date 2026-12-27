@@ -113,8 +113,8 @@ let
   ];
 in
 {
-  # An env file, not a mounted one: docker re-reads it at every container
-  # start, so it never pins a stale sops generation. See
+  # An env file, not a mounted one: systemd re-reads it at every start, so it
+  # never pins a stale sops generation. See
   # docs/src/architecture/secrets.md.
   sops.templates."oauth2-proxy.env".content = ''
     OAUTH2_PROXY_CLIENT_ID=${config.sops.placeholder.oauth2_proxy_client_id}

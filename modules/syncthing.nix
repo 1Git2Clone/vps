@@ -34,8 +34,8 @@
 
     # 0.0.0.0, restricted by the firewall rather than by the bind address —
     # the same arrangement as grafana:3000 and tempo's OTLP ports. The input
-    # chain reaches it from `iifname tailscale0` and, since the GUI also answers
-    # at syncthing.<domain>, from the caddy container on the docker bridge.
+    # chain reaches it from `iifname tailscale0`; caddy, on the host, serves
+    # it at syncthing.<domain>.
     #
     # THE HOST CHECK IS NOT RUNNING AT THIS BIND ADDRESS, and an earlier version
     # of this comment claimed the opposite. lib/api/api.go installs
@@ -44,9 +44,9 @@
     # middleware is never installed and caddy's rewriteHost is currently a
     # no-op. Two consequences worth keeping straight:
     #
-    #   * Nothing here rejects a container on a docker bridge that addresses
-    #     this API directly at 172.17.0.1:8384. The GUI password below is what
-    #     stops it, which is exactly why it is declared rather than assumed.
+    #   * Nothing here rejects a host process that addresses this API
+    #     directly. The GUI password below is what stops it, which is exactly
+    #     why it is declared rather than assumed.
     #   * Narrowing this to 127.0.0.1 — the obvious hardening — switches the
     #     middleware ON, and caddy's rewrite to a bare upstream address would
     #     then 403 with "Host check error". In syncthing 2.x a bare IP no

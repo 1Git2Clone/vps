@@ -29,8 +29,7 @@ in
     environmentFile = config.sops.templates."restic-b2.env".path;
 
     # The second path is the same trick for databases. postgres runs on the host
-    # (modules/postgres.nix), so its data is NOT under docker/volumes and would
-    # have silently fallen out of this backup. services.postgresqlBackup writes
+    # (modules/postgres.nix), and a live PGDATA is not in the paths below. services.postgresqlBackup writes
     # a pg_dumpall there — every database on the host, globals included — so a
     # future service is covered the moment it declares one. A file-level copy of
     # a live PGDATA would not restore cleanly anyway.
@@ -42,7 +41,7 @@ in
     paths = [
       "/var/lib/webmail/db"
       "/var/lib/webmail/config"
-      # Native services' state, as each leaves Docker.
+      # Native services' state.
       # A DynamicUser's state; /var/lib/uptime-kuma is only a symlink.
       "/var/lib/private/uptime-kuma"
       "/var/lib/navidrome"

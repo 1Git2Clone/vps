@@ -34,7 +34,7 @@ and another just before `rm /tmp/deploy-rs-canary-…`.
 
 **sudo as hutao takes hutao's password** (`modules/security.nix`), and no
 agent is ever forwarded. By hand, `ssh -t` gives sudo a terminal to
-ask on: `ssh -t -p 2222 hutao@vps 'sudo …'`; `scripts/rcon.sh` does the same.
+ask on: `ssh -t -p 2222 hutao@vps 'sudo …'`.
 A command whose output is captured or piped (`$(ssh …)`, `ssh … | openssl`,
 `ssh … < file`) cannot show the prompt: run those in an interactive
 `ssh -p 2222 hutao@vps` session instead, after one `sudo -v`.

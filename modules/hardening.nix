@@ -1,9 +1,8 @@
 # ==============================================================================
 # The sandbox every native service starts from
 # ==============================================================================
-# Services leave Docker one at a time (docs/src/architecture/network.md,
-# "Caddy runs on the host"), each to its own systemd unit under its own user.
-# This is the serviceConfig they all start from, so the sandbox is written
+# Every native service is its own systemd unit under its own user, and this
+# is the serviceConfig they all start from, so the sandbox is written
 # once and a unit that loosens it does so visibly, by overriding a key next to
 # the reason.
 #

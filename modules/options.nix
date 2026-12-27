@@ -125,7 +125,6 @@ in
         webmail = 10085;
         searxng = 10086;
         admin = 10087;
-        # Already on 127.0.0.1:4533 before caddy left docker.
         navidrome = 4533;
         # Minecraft: the worlds' game and RCON ports (rootless podman via
         # pasta) and minecraft-scaler.
@@ -142,11 +141,9 @@ in
         minecraft5-game = 25589;
       };
       description = ''
-        The host's 127.0.0.1 port for each container caddy proxies to. caddy
-        runs on the host (containers/caddy.nix), so it reaches a container
-        only through a port the container publishes on loopback; container
-        names mean nothing outside the docker network. One table, read by both
-        sides, so a container and caddy cannot disagree on a port.
+        The host's 127.0.0.1 port for each backend caddy (and mc-router, admin)
+        proxies to. One table, read by both sides, so a backend and its client
+        cannot disagree on a port.
 
         Published on 127.0.0.1 only: nothing outside the host reaches these,
         whatever the firewall says. The 10080 block is clear of the host's own

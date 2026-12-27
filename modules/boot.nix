@@ -51,12 +51,8 @@
     };
   };
 
-  # Etc/UTC, matching the old box exactly. Not cosmetic: with time.timeZone
-  # unset, NixOS does not manage /etc/localtime at all, so the path simply does
-  # not exist — and docker, asked to bind-mount it into a container, creates a
-  # DIRECTORY there and then fails with "not a directory: Are you trying to
-  # mount a directory onto a file". That took out mailserver and forgejo, both
-  # of which mount it for log timestamps.
+  # Etc/UTC, matching the old box. Set explicitly: unset, NixOS leaves
+  # /etc/localtime unmanaged and absent.
   time.timeZone = "Etc/UTC";
 
   system = {
