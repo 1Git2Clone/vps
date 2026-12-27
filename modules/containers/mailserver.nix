@@ -232,6 +232,15 @@ in
         ENABLE_POP3 = "0";
 
         ENABLE_RSPAMD = "1";
+        # Off. Until 2026-12-27 it was on by DMS's default, and every inbound
+        # mail went from postfix's content_filter (smtp-amavis:[127.0.0.1]:10024)
+        # through amavisd, a Perl daemon that unpacks attachments with
+        # MIME-tools, for no purpose here: SpamAssassin and ClamAV are both
+        # off, and Rspamd does the filtering. A parser of strangers'
+        # attachments that does nothing is attack surface and nothing else.
+        # DMS writes that content_filter only when amavis is on (misc.sh in
+        # v17), and changing this recreates the container, so it is gone.
+        ENABLE_AMAVIS = "0";
         ENABLE_CLAMAV = "0";
         ENABLE_FAIL2BAN = "1";
 
