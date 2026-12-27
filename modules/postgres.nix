@@ -242,4 +242,10 @@ in
       wants = [ "postgresql.service" ];
     };
   };
+
+  # Upstream reads /etc/pgbouncer/pgbouncer.ini, so a settings change leaves the
+  # unit text untouched and a deploy never restarts it.
+  systemd.services.pgbouncer.restartTriggers = [
+    config.environment.etc."pgbouncer/pgbouncer.ini".source
+  ];
 }
