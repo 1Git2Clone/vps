@@ -27,6 +27,20 @@
 }:
 
 let
+  # Subsonic sends the password (p), md5(password+salt) (t, s), or an apiKey or
+  # jwt on every query; keep them out of the journal.
+  logBlock = name: [
+    "\t${name} {"
+    "\t\tformat filter {"
+    "\t\t\twrap json"
+    "\t\t\trequest>uri query {"
+  ]
+  ++ map (k: "\t\t\t\tdelete ${k}") [ "p" "t" "s" "apiKey" "jwt" ]
+  ++ [
+    "\t\t\t}"
+    "\t\t}"
+    "\t}"
+  ];
   inherit (config.infra)
     domain
     loopbackPorts
@@ -366,12 +380,6 @@ let
       upstream = "127.0.0.1:${toString loopbackPorts.navidrome}";
       tailnet = true;
       healthPath = "/ping";
-      # Subsonic's password (p) or md5(password+salt) (t, s) ride every query.
-      logRedactQuery = [
-        "p"
-        "t"
-        "s"
-      ];
 
       # Subsonic clients authenticate on EVERY /rest/ call and a library sync
       # is thousands of them, so the site-wide brake sits high. The Subsonic
@@ -545,6 +553,10 @@ let
         "\t# Certificates come from security.acme on the host."
         "\t# See the `tls` directive on each site below."
         "\tadmin off"
+      ]
+      # Error and proxy lines carry the request too.
+      ++ logBlock "log default"
+      ++ [
         # Default is to wait forever for open streams (Forgejo's /user/events,
         # websockets) on stop, with the listeners already closed: every restart
         # was a 90s outage until systemd's SIGKILL.
@@ -596,22 +608,7 @@ let
           # agent. To the journal (`journalctl -u caddy`), JSON, with
           # Authorization and Cookie redacted by caddy's default.
         ]
-        ++ (
-          if site ? logRedactQuery then
-            [
-              "\tlog {"
-              "\t\tformat filter {"
-              "\t\t\trequest>uri query {"
-            ]
-            ++ map (k: "\t\t\t\tdelete ${k}") site.logRedactQuery
-            ++ [
-              "\t\t\t}"
-              "\t\t}"
-              "\t}"
-            ]
-          else
-            [ "\tlog" ]
-        )
+        ++ logBlock "log"
         ++ [
           # Caddy is the only source of client-identity headers. It overwrites
           # X-Forwarded-For itself; these it would pass through from the client,
