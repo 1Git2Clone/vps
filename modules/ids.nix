@@ -89,6 +89,7 @@ in
       searxng = 7;
       # Owns /var/lib/uptime-kuma, its database.
       kuma = 8;
+      navidrome = 9;
     };
 
     infra.serviceId = ids;
