@@ -105,20 +105,9 @@ in
         pgbouncer = {
           listen_port = 6432;
 
-          # `*`, not the bot network's gateway address.
-          #
-          # Binding 172.30.0.1 is the trap modules/containers/tempo.nix
-          # documents: a specific address that does not exist yet fails with
-          # "cannot assign requested address", and the docker bridge is created
-          # by a unit this would then have to be ordered against. Kept private
-          # by the firewall's input chain — the same posture as tempo's 4317 and
-          # grafana's 3000.
-          #
-          # Consequence, stated rather than discovered: the input chain accepts
-          # `iifname tailscale0` wholesale, so 6432 is reachable from the tailnet
-          # with a password. That is what makes a dump restore verifiable with
-          # psql from a laptop.
-          listen_addr = "*";
+          # Loopback only: the bot is a host service (127.0.0.1:6432). A dump
+          # restore is checked with psql over `ssh`, not from the tailnet.
+          listen_addr = "127.0.0.1";
 
           pool_mode = "transaction";
 

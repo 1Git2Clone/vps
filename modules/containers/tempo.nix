@@ -1,5 +1,5 @@
-# Tempo: services.tempo. OTLP on 0.0.0.0:4317/4318 for the bot (kept private by
-# the firewall), queries on 127.0.0.1:3200 for grafana.
+# Tempo: services.tempo. OTLP on 127.0.0.1:4317/4318 for the bot, queries on
+# 127.0.0.1:3200 for grafana.
 {
   services.tempo = {
     enable = true;
@@ -10,8 +10,8 @@
       };
       query_frontend.metrics.max_duration = "168h";
       distributor.receivers.otlp.protocols = {
-        grpc.endpoint = "0.0.0.0:4317";
-        http.endpoint = "0.0.0.0:4318";
+        grpc.endpoint = "127.0.0.1:4317";
+        http.endpoint = "127.0.0.1:4318";
       };
       live_store = {
         shutdown_marker_dir = "/var/lib/tempo/live-store/shutdown-marker";
