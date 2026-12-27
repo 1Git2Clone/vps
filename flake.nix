@@ -453,6 +453,13 @@
                   inherit nixpkgs system;
                 };
 
+                # tests/loopback-isolation.nix: the real firewall.nix lets
+                # caddy's uid alone reach the containers' loopback ports.
+                # HAND-RUN like the one above (needs /dev/kvm).
+                loopback-isolation = import ./tests/loopback-isolation.nix {
+                  inherit nixpkgs system;
+                };
+
                 # Does the nix-node job image actually carry a node? See the
                 # header of tests/ci-image.nix for why nothing cheaper than
                 # running the image answers that — the obvious static checks all

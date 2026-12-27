@@ -180,7 +180,11 @@ in
       SSH_INCLUDE_FILE = "/etc/ssh/sshd-kex.conf";
     };
 
-    ports = [ "22:22" ];
+    ports = [
+      "22:22"
+      # Loopback only, for caddy on the host; see infra.loopbackPorts.
+      "127.0.0.1:${toString config.infra.loopbackPorts.forgejo}:4242"
+    ];
 
     volumes = [
       "forgejo_data:/data"

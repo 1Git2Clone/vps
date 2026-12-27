@@ -162,9 +162,10 @@
       type = lib.types.str;
       default = "proxy";
       description = ''
-        Docker network caddy shares with everything it reverse-proxies.
-        Upstreams are container names resolved by docker's embedded DNS on
-        this network, which is why the Caddyfile names no IP addresses.
+        Docker network shared by the containers caddy reverse-proxies, which
+        reach each other on it by container name (anubis and oauth2-proxy to
+        forgejo, for instance). caddy itself left it on 2026-12-27 and runs on
+        the host; it reaches these containers through `loopbackPorts`.
       '';
     };
 
@@ -172,9 +173,9 @@
       type = lib.types.str;
       default = "172.18.0.0/16";
       description = ''
-        Subnet pinned onto `proxyNetwork` at creation. Docker only accepts
-        `--ip` on a network created with `--subnet`, and `caddyIPv4` needs
-        `--ip`. The value is the one docker's address pool had already given
+        Subnet pinned onto `proxyNetwork` at creation, back when caddy had a
+        fixed `--ip` on it (#43), which docker only accepts on a network
+        created with `--subnet`. The value is the one docker's address pool had already given
         the network, so the docker-range trust settings (`172.16.0.0/12` in
         forgejo, webmail and both fail2bans) still cover it.
 
@@ -189,8 +190,11 @@
       type = lib.types.str;
       default = "172.18.0.1";
       description = ''
-        The host's address on `proxyNetwork`. Passed to `--gateway`
-        explicitly, the same as `botGateway`: with `proxyIpRange` set, docker
+        The host's address on `proxyNetwork`, and so the address host-side
+        traffic arrives from: caddy's requests through a 127.0.0.1-published
+        port reach the container from here. admin, oauth2-proxy and
+        SillyTavern trust exactly this address as their proxy. Passed to
+        `--gateway` explicitly, the same as `botGateway`: with `proxyIpRange` set, docker
         can take the gateway from that range instead of the start of the
         subnet, and 172.18.0.1 is the address the logs and docs already name.
         MUST be inside `proxySubnet` and outside `proxyIpRange`.
@@ -203,25 +207,38 @@
       description = ''
         The part of `proxySubnet` docker hands out to containers that do not
         ask for an address. Everything below it, 172.18.0.0-172.18.127.255, is
-        free for pinned addresses. If a pinned address were inside the range, a
-        container started while caddy was down could take it, and caddy would
-        then fail to start.
+        free for pinned addresses. Nothing on this network is pinned since caddy
+        left it; the range stays so the network needs no recreation.
       '';
     };
 
-    caddyIPv4 = lib.mkOption {
-      type = lib.types.str;
-      default = "172.18.0.2";
+    loopbackPorts = lib.mkOption {
+      type = lib.types.attrsOf lib.types.port;
+      default = {
+        anubis = 10080;
+        forgejo = 10081;
+        kuma = 10082;
+        oauth2-proxy = 10083;
+        sillytavern = 10084;
+        webmail = 10085;
+        searxng = 10086;
+        admin = 10087;
+        # Already published on 0.0.0.0:8080 for the tailnet, so caddy uses it.
+        dozzle = 8080;
+        # Already on 127.0.0.1:4533 before caddy left docker.
+        navidrome = 4533;
+      };
       description = ''
-        Caddy's fixed address on `proxyNetwork`. MUST be inside `proxySubnet`
-        and outside `proxyIpRange`.
+        The host's 127.0.0.1 port for each container caddy proxies to. caddy
+        runs on the host (containers/caddy.nix), so it reaches a container
+        only through a port the container publishes on loopback; container
+        names mean nothing outside the docker network. One table, read by both
+        sides, so a container and caddy cannot disagree on a port.
 
-        The firewall's prerouting chain DNATs tailscale0's 80 and 443 straight
-        to this address. Before #43 it used `redirect`, which handed every
-        tailnet connection to the host's docker-proxy, and docker-proxy
-        connects onward from the gateway: caddy saw 172.18.0.1 for every
-        tailnet client. A DNAT to the container keeps the client's own
-        address, so it needs an address that cannot change.
+        Published on 127.0.0.1 only: nothing outside the host reaches these,
+        whatever the firewall says. The 10080 block is clear of the host's own
+        listeners (grafana 3000, tempo 3200/4317/4318, prometheus 9090,
+        syncthing 8384, pgbouncer 6432).
       '';
     };
 
@@ -231,13 +248,13 @@
       description = ''
         Caddy's SECOND https listener, carrying the vhosts that are meant for
         the tailnet alone — dozzle, grafana, music, search, syncthing, webmail,
-        and the admin side of status and git. Two places must agree on it: caddy publishes it, and the
-        firewall's prerouting chain DNATs tailscale0's port 443 to it at
-        `caddyIPv4`, which is what lets the URL be
-        `https://dozzle.<domain>` with no port in it.
+        and the admin side of status and git. Two places must agree on it: caddy listens on it, and the
+        firewall's prerouting chain redirects tailscale0's port 443 to it,
+        which is what lets the URL be `https://dozzle.<domain>` with no port
+        in it.
 
-        It is published on 0.0.0.0 like every other container port and kept
-        private exactly the way grafana:3000 is — by its ABSENCE from the
+        caddy binds it on every address and it is kept private exactly the
+        way grafana:3000 is — by its ABSENCE from the
         firewall's public allow-lists, not by a bind address. Behind that,
         caddy itself refuses every peer that is neither a tailnet address nor
         kuma's client certificate (`tailnetCidr` in containers/caddy.nix).

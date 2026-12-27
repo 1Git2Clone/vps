@@ -4,7 +4,12 @@
 # SMTP/IMAP are published directly on 25/465/587/993: an MX record has to be
 # reachable at the host, so none of this can sit behind cloudflared. Only the
 # webmail is proxied, at mail.<domain>.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   inherit (config.infra) domain proxyNetwork;
@@ -274,6 +279,8 @@ in
       #
       # Bump with: curl -sS 'https://hub.docker.com/v2/repositories/roundcube/roundcubemail/tags?page_size=20&ordering=last_updated'
       image = "roundcube/roundcubemail:1.7.6-apache@sha256:d23169b8bbb99b5e75adcd502b627d6f29e60833a7053a12e4ff133468c2e5b4";
+      # Loopback only, for caddy on the host; see infra.loopbackPorts.
+      ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.webmail}:80" ];
 
       environment = {
         ROUNDCUBEMAIL_DEFAULT_HOST = "ssl://${hostname}";

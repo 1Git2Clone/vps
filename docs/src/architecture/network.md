@@ -51,7 +51,7 @@ to hurt a single box, so `modules/firewall.nix` covers the gap:
   hooks. Caddy's zones count requests, not sockets, so nothing else stopped one
   client from parking thousands of slow connections (slowloris). Closed
   connections free their slot at once. `nft list set inet nixos-fw
-  conn_per_source` shows who is counted.
+conn_per_source` shows who is counted.
 - **Drop logging is sampled** at 10 lines a second. Junk to a closed port is the
   cheapest flood there is, and an unlimited `log` rule turned each packet into
   a journald write. The counters still count everything. `ct state invalid`
@@ -88,23 +88,25 @@ This boundary is also why fail2ban jails for containerised services set
 
 | Network  | Subnet                   | Purpose                                                                                                                                                                                                                                                                                |
 | -------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `proxy`  | `172.18.0.0/16` (pinned) | caddy resolves its upstreams here by container name over docker's embedded DNS — no IP addresses in the Caddyfile                                                                                                                                                                      |
+| `proxy`  | `172.18.0.0/16` (pinned) | the containers caddy proxies to, which reach each other here by container name. caddy itself is a host service and reaches them through 127.0.0.1 ports (`infra.loopbackPorts`)                                                                                                        |
 | `botnet` | `172.30.0.0/24` (pinned) | the discord bot + its redis, isolated from the proxy. Pinned because `infra.botGateway` (172.30.0.1) is a literal in the bot's `DATABASE_URL`, its OTLP endpoint, and the firewall's input rule                                                                                        |
 | `mc`     | `172.31.0.0/24` (pinned) | mc-router (pinned at 172.31.0.2) and the Minecraft worlds behind it, which get addresses from `172.31.0.128/25` so they can never take mc-router's. Pinned because the firewall's input rule and `minecraft-scaler` (on the gateway, 172.31.0.1:25580) admit mc-router's address alone |
 
-`proxy` is pinned so caddy can sit at a fixed `172.18.0.2` (`infra.caddyIPv4`),
-the address the tailnet DNAT below sends to. Docker gives every other container
-an address from `172.18.128.0/17` (`infra.proxyIpRange`), so none of them can
-take caddy's while it is down. The subnet is the one docker's pool had already
-assigned, so the `172.16.0.0/12` trust settings still cover it.
+`proxy` was pinned (#43) so caddy could sit at a fixed `172.18.0.2`, the
+address the tailnet DNAT sent to. caddy left Docker on 2026-12-27 (see
+[Caddy runs on the host](#caddy-runs-on-the-host)), and the pin stays so the
+network needs no recreation. The subnet is the one docker's pool had already
+assigned, so the `172.16.0.0/12` trust settings still cover it, and its gateway
+`172.18.0.1` (`infra.proxyGateway`) is where caddy's requests now arrive from.
 
 `modules/containers/default.nix` creates each network as a oneshot systemd unit
 that every container on it `requires`, so a container can never start onto a
 network that does not exist yet.
 
 `infra.dockerBridgeGateway` (172.17.0.1) is a third address that matters: it is
-how a container reaches a service in the **host's** network namespace, which is
-what caddy does for grafana:3000 and syncthing's GUI:8384. It is **observed,
+how a container reaches a service in the **host's** network namespace. caddy
+used it for grafana:3000 and syncthing's GUI:8384 while it was a container; it
+reaches both on loopback now. It is **observed,
 not enforced** — deliberately not pinned with the daemon's `bip` setting, even
 though pinning is what `botSubnet`/`botGateway` do for a network this repo
 creates itself. `bip` is daemon config, so setting it restarts `docker.service`,
@@ -112,49 +114,57 @@ which stops every container. A wrong value here costs one failed container
 start and a rollback; pinning it costs a full container restart on every deploy
 that touches the line.
 
-The input rule that makes that route work is
+The one bridge-to-host rule left for the proxy network is kuma's: it monitors
+the tailnet vhosts at `https://<name>:8443` from the proxy bridge.
 
 ```nft
-iifname "br-*" ip saddr != { 172.30.0.0/24, 172.31.0.0/24 } tcp dport { 3000, 8384, 8443 }
+iifname "br-*" ip saddr != { 172.30.0.0/24, 172.31.0.0/24 } tcp dport 8443
 ```
 
-and the exclusion is the point. The rule above it grants the bot exactly two ports
-(4317, 6432) from exactly `botSubnet`; without the `!=`, this one immediately
-handed the same bridge three more, so a narrow grant was followed by a broad one
-and only the broad one meant anything. The bot is the right container to
-subtract first — it is the only one here whose input is arbitrary text from
-strangers that it then ships to a third-party model. The `mc` network is
-subtracted too: the worlds run mods off Modrinth, third-party code with the
-world's privileges.
+Until 2026-12-27 the same rule also admitted 3000 (grafana) and 8384
+(syncthing's GUI), because caddy, a container then, reached both from the
+bridge. caddy reaches them on loopback now, so **no container can reach either**.
+The bot's and the worlds' subnets are subtracted because they run code from
+strangers: the bot ships arbitrary text to a third-party model, and the worlds
+run mods off Modrinth. The rest of the proxy bridge is still admitted to 8443,
+where caddy aborts any peer that is neither a tailnet address nor kuma's client
+certificate.
 
-What remains matched is **deliberate and worth knowing**: searxng, kuma,
-forgejo, navidrome, dozzle, cloudflared, mailserver, webmail and pages-hook
-share the proxy bridge with caddy, so they are still admitted to those three
-ports. Both services behind them are credential-protected (grafana has a real
-admin login with sign-up off; syncthing's GUI password is declared by
-`modules/syncthing.nix` through `guiPasswordFile` and re-applied on every
-deploy), so this is defence in depth, not a hole being closed.
+The rule is **IPv4-only** (`ip saddr`). That is free while docker's bridges
+here carry no IPv6, but turning on docker IPv6 would need an `ip6 saddr !=`
+sibling or kuma's tailnet monitors go dark over v6.
 
-That syncthing half used to be an **assertion about the live box** rather than
-something the deploy enforced. The config directory came across from the old
-host with a password already set by hand, and nothing in the repo would have
-noticed its absence: on fresh state syncthing comes up with a generated API key
-and **no password at all**, bound to `0.0.0.0` and reachable from every bridge
-in the list above. That mattered more than a login form normally does, because
-syncthing's REST API is not a viewer — `/rest/config/folders` takes a
-versioning block of type `external` with a `params.command` that syncthing
-execs, and a folder rooted at `~/.ssh` writes `authorized_keys` as `hutao`, who
-has passwordless sudo. The credential is now declarative, so it fails closed.
+## Caddy runs on the host
 
-Subtracting the rest needs a **positive** source match. That used to need a
-pinned subnet on `proxy`, and so a network recreation; the subnet is pinned now
-(#43), so it is a rule change that has not been made yet.
+Since 2026-12-27 caddy is a hardened systemd service (`modules/containers/caddy.nix`),
+not a container: its own user at the uid the container ran as, `ProtectSystem=strict`,
+`CAP_NET_BIND_SERVICE` and nothing else, a syscall filter, and a filesystem view
+of exactly the certificates, kuma's public certificate and the pages volume
+(bind-mounted read-only). It binds 80, 443 and the tailnet listeners itself, so
+nothing sits between it and a client. Docker 29.10 had started rewriting the
+source of tailnet traffic DNAT'd into the proxy bridge to `172.18.0.1`, and the
+tailnet listener aborts any peer that is not a tailnet address; see the
+[postmortem](../history/postmortems/2026-12-27-tailnet-vhosts-aborted.md).
 
-One silent consequence of adding `ip saddr`: the rule is now **IPv4-only**,
-where the bare version matched both families. That is free today because
-docker's bridges here carry no IPv6, but turning on docker IPv6 would need an
-`ip6 saddr !=` sibling or those three ports go dark over v6 with every other
-check still passing.
+Every backend it proxies to is published on **127.0.0.1 only**, at a port from
+one table, `infra.loopbackPorts` (`modules/options.nix`), read by both caddy
+and the container. The firewall's output chain makes those ports **caddy's
+alone**:
+
+```nft
+meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst { <loopbackPorts> } meta skuid != <caddy's uid> counter name loopback_refused reject with tcp reset
+```
+
+Any other process on the host, root included, is reset, so a compromised host
+service cannot walk into forgejo or webmail past Anubis and the sign-in. It
+matches the connection's **original** destination, so it holds even if docker
+DNATs a loopback connection before this hook. `tests/loopback-isolation.nix`
+boots the real `firewall.nix` and proves both sides: caddy's uid gets through,
+another service's uid and root are refused by that rule (its counter), and a
+port outside the table is untouched.
+
+Containers still reach each other over the shared proxy bridge. Each one gets
+that isolation as it moves off Docker.
 
 ## Tailscale
 
@@ -191,93 +201,64 @@ Three of those services also answer by name — `dozzle.`, `grafana.` and
 `syncthing.` — and that is the same mechanism wearing a hat. Caddy runs a
 **second listener** on `infra.tailnetHttpsPort` (8443) carrying those three
 vhosts, **plus tailnet copies of `git.` and `status.`** with their admin paths
-open (see [split DNS](tailnet.md#split-dns-for-the-half-public-names)); like
-every other private port it is published on `0.0.0.0` and kept private by being
-in neither allow-list.
+open (see [split DNS](tailnet.md#split-dns-for-the-half-public-names)). caddy
+binds it on every address, and it is kept private by being in neither
+allow-list.
 
 What makes the URL portless is a `nat` prerouting chain:
 
 ```text
 type nat hook prerouting priority -110; policy accept;
-iifname tailscale0 meta nfproto ipv4 tcp dport 443 dnat ip to 172.18.0.2:8443
-iifname tailscale0 meta nfproto ipv4 tcp dport 80  dnat ip to 172.18.0.2:8880
-iifname tailscale0 meta nfproto ipv4 udp dport 443 dnat ip to 172.18.0.2:8443
-# the same three as `redirect to :8443` / `:8880` for ipv6
+iifname tailscale0 tcp dport 443 redirect to :8443
+iifname tailscale0 tcp dport 80  redirect to :8880
+iifname tailscale0 udp dport 443 redirect to :8443
 ```
 
-**DNAT to caddy, not `redirect`, so caddy sees the client.** This chain used to
-`redirect` to the host's own 8443. That delivered the connection to
-`docker-proxy`, which owns the published port on the host and connects onward
-to caddy from the bridge gateway, so every tailnet request reached caddy, its
-access log and its rate limits as `172.18.0.1` (#43). A DNAT to caddy's pinned
-address is forwarded into the bridge with the client's own source. It needs
-caddy's address to be fixed, which is why the `proxy` network has a pinned
-subnet. The forward chain's `iifname tailscale0 accept` admits it, and docker's
-own filter admits it because 8443 and 8880 are ports caddy publishes.
+**A plain `redirect`, and caddy sees the client.** caddy is a host service, so
+the redirect delivers the connection to caddy's own socket with the client's
+source untouched, over IPv4 and IPv6 alike. While caddy was a container this
+was a `redirect` to docker-proxy, which reconnected from the bridge gateway, so
+every tailnet request read `172.18.0.1` (#43). Then it was a DNAT to caddy's
+pinned bridge address, until Docker 29.10 rewrote that source too
+(2026-12-27).
 
-IPv6 keeps the redirect: the docker networks have no IPv6, so docker-proxy is
-the only way a v6 packet reaches caddy, and those requests still read
-`172.18.0.1`. The tailnet names are A records, so nothing takes that path
-unless someone types the v6 address.
+The udp line is HTTP/3. The tailnet listener speaks it too, and its sites
+advertise `h3=":443"` rather than caddy's default `h3=":8443"`: udp 8443 sent
+directly over the tailnet did not get through when measured, while udp 443
+through the old redirect did. A browser that learned the public listener's
+`h3=":443"` takes the same path once split DNS points `git.` or `status.` at the
+tailnet address. Without the udp rule that traffic hung — Forgejo's webpack
+chunk loads failed on it — and with docker's rule it would reach the public
+listener, whose copies of those names close the admin paths.
 
-The udp line is HTTP/3. The tailnet listener speaks it too (8443/udp is
-published), and its sites advertise `h3=":443"` rather than caddy's default
-`h3=":8443"`: udp 8443 sent directly over the tailnet did not get through when
-measured, while udp 443 through the old redirect did. A browser that learned the
-public listener's `h3=":443"` takes the same path once split DNS points `git.`
-or `status.` at the tailnet address. Without the udp rule that traffic hung —
-Forgejo's webpack chunk loads failed on it — and with docker's rule it would
-reach the public listener, whose copies of those names close the admin paths.
-
-**Known quirk, unexplained:** udp 8443 sent directly over the tailnet does not
-reach caddy, while tcp 8443 direct and udp 443 through the redirect both did.
-`docker port caddy` and `nft list ruleset | grep 8443` on the box are where to
-start. **It matters again since #43:** udp 8443 direct is forwarded to the
-container by docker's DNAT, and udp 443 is now forwarded the same way by ours,
-where the redirect used to hand it to docker-proxy on the host. If whatever
-drops the first also drops the second, HTTP/3 over the tailnet stops working.
-Browsers fall back to TCP when QUIC fails, but the hang described above is the
-symptom to watch for. One untested guess is the MTU: tailscale0 is 1280, and a
-forwarded QUIC packet cannot be fragmented, where docker-proxy's own socket
-could. The check after the migration is in
-[Deploying](../operations/deploying.md#recreating-the-proxy-network-43).
+**Known quirk, unexplained:** udp 8443 sent directly over the tailnet did not
+reach caddy while it was a container, while tcp 8443 direct and udp 443 through
+the redirect both did. caddy is on the host now, so docker's DNAT is no longer
+in that path; worth re-measuring before relying on `h3=":8443"`.
 
 Two details in those lines do all the work, and they are independent:
 
 - **`iifname tailscale0`** is what keeps this off public traffic. A request
-  arriving on the public interface never matches, so it falls through to
-  docker's own prerouting and reaches caddy's ordinary `:443` listener exactly
-  as it always did. This chain cannot affect a public vhost.
-- **priority `-110`** is ten ahead of docker's `dstnat` at `-100`, and that
-  ordering is the entire control. Both chains run on the same hook; the lower
-  number runs first.
+  arriving on the public interface never matches, so it reaches caddy's
+  ordinary `:443` listener. This chain cannot affect a public vhost.
+- **priority `-110`** is ten ahead of docker's `dstnat` at `-100`. caddy no
+  longer publishes through docker, so docker has no rule for 443 to race; the
+  priority stays so it never can while docker still runs here.
 
 ```mermaid
 flowchart TB
     pkt["tcp dport 443"] --> iif{"which interface?"}
 
-    iif -- "public" --> dn["docker dstnat -100<br/>ours never matched"]
-    dn --> pub443["caddy :443<br/>public vhosts"] --> ok1(["200"])
+    iif -- "public" --> pub443["caddy :443<br/>public vhosts"] --> ok1(["200"])
 
-    iif -- "tailscale0" --> prio{"our chain's<br/>priority?"}
 
-    prio -- "-110, ahead ✓" --> rw["DNAT 443 → caddy:8443"]
+    iif -- "tailscale0" --> rw["redirect 443 → :8443"]
     rw --> priv["caddy :8443<br/>tailnet vhosts"] --> ok2(["200"])
 
-    prio -- "after -100 ✗" --> dn2["docker dstnat first"]
-    dn2 --> pub443b["caddy :443<br/>public vhosts"] --> nf(["404<br/>no such site"])
 
-    classDef bad fill:#8c2f2f,stroke:#4d1a1a,color:#fff
     classDef good fill:#1f6f43,stroke:#0d3a23,color:#fff
-    class nf,dn2,pub443b bad
     class ok1,ok2,rw good
 ```
-
-The right-hand branch is the **misconfiguration, not a second real path** —
-there is no case in which a tailnet request legitimately lands on the public
-listener. It is drawn because getting the priority wrong fails silently: the
-packet is still delivered, caddy still answers, and the only symptom is a 404
-on a name that resolves, from a box that is up, over a link that works.
 
 The names are plain A records to the box's `100.x` address
 (`tofu/modules/cloudflare-dns`). A CNAME to the node's MagicDNS name would

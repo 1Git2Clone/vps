@@ -103,6 +103,8 @@ in
 {
   virtualisation.oci-containers.containers.anubis = {
     image = "anubis:${pkgs.anubis.version}";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.anubis}:8923" ];
     imageFile = image;
 
     # Joined so caddy can resolve `anubis`. Anubis itself talks to nothing.

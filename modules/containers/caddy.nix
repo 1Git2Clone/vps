@@ -6,11 +6,15 @@
 # names its files explicitly: a `tls <cert> <key>` directive turns off
 # certificate management for that site.
 #
-# Upstreams are container names, resolved by docker's embedded DNS on the proxy
-# network, so a container can be recreated with a new address and caddy is none
-# the wiser. The two exceptions are grafana and syncthing: both live in the
-# HOST's network namespace, where docker's DNS cannot reach, so they are named
-# by the bridge gateway address instead.
+# A HOST SERVICE, NOT A CONTAINER, since 2026-12-27. Docker 29.10 started
+# rewriting the source of tailnet traffic DNAT'd into the proxy bridge to
+# 172.18.0.1, and the tailnet listener aborts any peer that is not a tailnet
+# address, so every tailnet vhost went dark. On the host there is nothing
+# between caddy and a client: no bridge, no docker-proxy, no DNAT to a pinned
+# container address. It is the first service off Docker, not the last.
+#
+# Upstreams are 127.0.0.1 ports (`infra.loopbackPorts`), which each container
+# publishes on loopback only. grafana and syncthing are host services too.
 #
 # The sites split in two. Everything above the "Tailnet-only" marker answers the
 # internet on 443; everything below it answers `tailnetHttpsPort`, which the
@@ -25,10 +29,9 @@
 let
   inherit (config.infra)
     domain
-    dockerBridgeGateway
+    loopbackPorts
     pagesVolume
     runnerIPv4s
-    proxyNetwork
     tailnetHttpPort
     tailnetHttpsPort
     ;
@@ -65,38 +68,17 @@ let
     hash = "sha256-nYE5/88oJ9Od6ohlzfr3uybPlNnrqnPccmIqyn1Kz7E=";
   };
 
-  # A minimal image around that binary, matching the two things the official
-  # image does that caddy depends on: XDG_*_HOME point at the writable tmpfs
-  # mounts (a read-only rootfs otherwise sends caddy to $HOME/.local and it
-  # exits), and the same entrypoint/args. cacert is for outbound TLS trust —
-  # unused today (acme is external, upstreams are plaintext) but cheap
-  # insurance against a future directive that dials out.
-  caddyImage = pkgs.dockerTools.buildLayeredImage {
-    name = "caddy-ratelimit";
-    tag = pkgs.caddy.version;
-    contents = [ pkgs.cacert ];
-    config = {
-      Entrypoint = [ "${caddyWithRateLimit}/bin/caddy" ];
-      Cmd = [
-        "run"
-        "--config"
-        "/etc/caddy/Caddyfile"
-        "--adapter"
-        "caddyfile"
-      ];
-      Env = [
-        "XDG_CONFIG_HOME=/config"
-        "XDG_DATA_HOME=/data"
-      ];
-    };
-  };
-
-  # The certificate directory as caddy sees it. NixOS names the private key
+  # The certificate directory, read in place: it is group-owned by `caddy`
+  # (modules/acme.nix). NixOS names the private key
   # key.pem, NOT privkey.pem as certbot did — pointing at the wrong name here
   # fails the whole config load, so it is at least loud.
-  certDir = "/etc/caddy/certs";
+  certDir = "/var/lib/acme/${domain}";
 
-  # Where the pages volume is mounted inside this container.
+  # A container's loopback port, for Caddyfile lines built as strings.
+  loopback = name: "127.0.0.1:${toString loopbackPorts.${name}}";
+
+  # Where the pages volume is bind-mounted for this unit. The volume itself is
+  # under /var/lib/docker, which only root can traverse.
   pagesRoot = "/srv/pages";
 
   # The craft-projects sites, all on crafts.<domain>: craft-projects/pages
@@ -274,17 +256,15 @@ let
   # tailnet vhost. Now every request there is one of three things:
   #
   #   * A TAILNET PEER — remote_ip in Tailscale's CGNAT range. Served normally.
-  #     Tailnet IPv4 is DNAT'd straight to this container at `infra.caddyIPv4`
-  #     (modules/firewall.nix), so caddy sees the real 100.x. Tailnet IPv6
-  #     still goes through docker-proxy and is aborted; the tailnet names
-  #     have no AAAA, so only a literal v6 address takes that path.
+  #     caddy runs on the host and the firewall redirects tailscale0's 443 to
+  #     this listener (modules/firewall.nix), so caddy sees the real 100.x,
+  #     over IPv4 and IPv6 alike.
   #
-  #   * KUMA, identified by its client certificate. NOT by address: kuma
-  #     reaches this listener from the proxy bridge, docker's DNAT skips
-  #     bridge-sourced packets (see the input rule in modules/firewall.nix),
-  #     so they go through docker-proxy and arrive from the bridge gateway —
-  #     the same address as anything else docker-proxy forwards. An address
-  #     allow-list for kuma would be an allow-list for all of that.
+  #   * KUMA, identified by its client certificate. NOT by address: kuma is a
+  #     container and reaches this listener from the proxy bridge, so it
+  #     arrives from a 172.18.x address that every other container on that
+  #     bridge shares the range of. An address allow-list for kuma would be
+  #     an allow-list for all of them.
   #
   #   * ANYONE ELSE — aborted, the connection closed with no response. That
   #     includes searxng, forgejo and navidrome, which share the proxy bridge
@@ -298,13 +278,13 @@ let
   # a 2xx; a keyword monitor on a tailnet site cannot work, by design.
   tailnetCidr = "100.64.0.0/10";
   kumaClientSubject = "CN=kuma-probe";
-  kumaClientCert = "/etc/caddy/kuma-client.pem";
+  kumaClientCert = "/var/lib/kuma-client-cert/cert.pem";
 
   # git.<domain> is served twice — publicly, and on the tailnet listener
   # with the admin paths open — so it is defined once, here.
   gitSite = {
     host = "git.${domain}";
-    upstream = "forgejo:4242";
+    upstream = "127.0.0.1:${toString loopbackPorts.forgejo}";
 
     # A repo page pulls a few dozen assets. Forgejo has no login throttle of
     # its own, so the login zone is the only one there is.
@@ -398,13 +378,13 @@ let
       # splitDnsHosts. Taken off the internet for PHP CVE-2026-109618/109619
       # (php2shell); roundcube's admin-free login was the whole attack surface.
       host = "mail.${domain}";
-      upstream = "webmail:80";
+      upstream = "127.0.0.1:${toString loopbackPorts.webmail}";
       blockedPaths = [ "*" ];
     }
     gitSite
     {
       host = "status.${domain}";
-      upstream = "kuma:3001";
+      upstream = "127.0.0.1:${toString loopbackPorts.kuma}";
 
       # The public status page never opens socket.io — kuma 2.5.6 lists
       # /status* and / in noSocketIOPages and loads everything over
@@ -544,7 +524,7 @@ let
     # visible symptom: it would simply start answering the internet.
     {
       host = "music.${domain}";
-      upstream = "navidrome:4533";
+      upstream = "127.0.0.1:${toString loopbackPorts.navidrome}";
       tailnet = true;
       healthPath = "/ping";
 
@@ -560,7 +540,7 @@ let
     }
     {
       host = "sillytavern.${domain}";
-      upstream = "sillytavern:8000";
+      upstream = "127.0.0.1:${toString loopbackPorts.sillytavern}";
       tailnet = true;
       healthPath = "/";
       # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
@@ -576,7 +556,7 @@ let
     }
     {
       host = "search.${domain}";
-      upstream = "searxng:8080";
+      upstream = "127.0.0.1:${toString loopbackPorts.searxng}";
       tailnet = true;
       healthPath = "/healthz";
 
@@ -587,7 +567,7 @@ let
       # The sign-in gate itself: Forgejo's one registered callback, and
       # sign-out. See modules/containers/oauth2-proxy.nix.
       host = "auth.${domain}";
-      upstream = "oauth2-proxy:4180";
+      upstream = "127.0.0.1:${toString loopbackPorts.oauth2-proxy}";
       tailnet = true;
       healthPath = "/ping";
     }
@@ -596,14 +576,14 @@ let
       # instead of a username list; the page reads each member's role from
       # their teams. See admin.nix.
       host = "admin.${domain}";
-      upstream = "admin:8080";
+      upstream = "127.0.0.1:${toString loopbackPorts.admin}";
       tailnet = true;
       healthPath = "/healthz";
       forgejoOrg = config.infra.adminOrg;
     }
     {
       host = "dozzle.${domain}";
-      upstream = "dozzle:8080";
+      upstream = "127.0.0.1:${toString loopbackPorts.dozzle}";
       tailnet = true;
       healthPath = "/healthcheck";
       # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
@@ -615,7 +595,7 @@ let
       # public name resolves to the public address, so a tailnet device only
       # lands here if its resolver hands it the tailnet address for this name.
       host = "status.${domain}";
-      upstream = "kuma:3001";
+      upstream = "127.0.0.1:${toString loopbackPorts.kuma}";
       tailnet = true;
       healthPath = "/api/entry-page";
       # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
@@ -624,7 +604,7 @@ let
     {
       # mail.<domain> AGAIN: the only copy that serves roundcube.
       host = "mail.${domain}";
-      upstream = "webmail:80";
+      upstream = "127.0.0.1:${toString loopbackPorts.webmail}";
       tailnet = true;
       # Roundcube has no health route; its login page is the cheapest 200.
       healthPath = "/";
@@ -659,13 +639,9 @@ let
         window = "1m";
       };
 
-      # Not a container name. Grafana runs with --network=host, so it is not on
-      # the proxy network and docker's embedded DNS has never heard of it; the
-      # route from a container to a host-namespace service is the host's own
-      # address on the docker bridge. See `dockerBridgeGateway` in
-      # modules/options.nix, and the matching input rule in
-      # modules/firewall.nix — without that rule this is a hang, not an error.
-      upstream = "${dockerBridgeGateway}:3000";
+      # Grafana runs with --network=host, so caddy, also on the host, reaches
+      # it on loopback.
+      upstream = "127.0.0.1:3000";
       tailnet = true;
       healthPath = "/api/health";
       # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
@@ -674,8 +650,8 @@ let
     {
       host = "syncthing.${domain}";
 
-      # A host service, not even a container. Same route as grafana.
-      upstream = "${dockerBridgeGateway}:8384";
+      # A host service, not even a container. Loopback, like grafana.
+      upstream = "127.0.0.1:8384";
       tailnet = true;
       healthPath = "/rest/noauth/health";
       # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
@@ -775,7 +751,7 @@ let
           # THE ONE PLACE THE REAL CLIENT ADDRESS IS RECORDED. Every upstream's
           # peer is caddy, so their own logs read 172.18.0.x — the php2shell
           # audit (2026-10-21) could only tell users from scanners by user
-          # agent. To the journal (`journalctl -u docker-caddy`), JSON, with
+          # agent. To the journal (`journalctl -u caddy`), JSON, with
           # Authorization and Cookie redacted by caddy's default.
           "\tlog"
           # Caddy is the only source of client-identity headers. It overwrites
@@ -885,7 +861,7 @@ let
         ++ lib.optionals (!(site.tailnet or false)) [
           "\t@anubisPage path /.within.website/*"
           "\thandle @anubisPage {"
-          "\t\treverse_proxy anubis:8923 {"
+          "\t\treverse_proxy ${loopback "anubis"} {"
           "\t\t\theader_up X-Real-Ip {remote_host}"
           "\t\t}"
           "\t}"
@@ -893,7 +869,7 @@ let
           "\t\tnot path /.within.website/*"
           "\t\tnot remote_ip ${lib.concatStringsSep " " rateLimitExempt}"
           "\t}"
-          "\tforward_auth @anubis anubis:8923 {"
+          "\tforward_auth @anubis ${loopback "anubis"} {"
           "\t\turi /.within.website/x/cmd/anubis/api/check"
           "\t\theader_up X-Real-Ip {remote_host}"
           "\t\t@challenge status 401"
@@ -966,7 +942,7 @@ let
         ++ lib.optionals (site ? forgejoLogin || site ? forgejoOrg) (
           [
             "\t@forgejoLogin remote_ip ${tailnetCidr}"
-            "\tforward_auth @forgejoLogin oauth2-proxy:4180 {"
+            "\tforward_auth @forgejoLogin ${loopback "oauth2-proxy"} {"
           ]
           ++ (
             if site ? forgejoOrg then
@@ -987,7 +963,7 @@ let
             "\t\t@signIn status 401"
             "\t\thandle_response @signIn {"
             "\t\t\trewrite * /oauth2/start"
-            "\t\t\treverse_proxy oauth2-proxy:4180 {"
+            "\t\t\treverse_proxy ${loopback "oauth2-proxy"} {"
             "\t\t\t\theader_up X-Auth-Request-Redirect https://{host}{http.request.orig_uri}"
             "\t\t\t}"
             "\t\t}"
@@ -1121,78 +1097,12 @@ in
     message = "caddy: ${site.host} sets forgejoLogin or forgejoOrg but is not a tailnet site; the sign-in only covers tailnet peers.";
   }) (lib.filter (site: site ? forgejoLogin || site ? forgejoOrg) sites);
 
-  virtualisation.oci-containers.containers.caddy = {
-    # Built locally rather than pulled — caddy 2.11.4 plus the rate-limit
-    # module. imageFile loads the tarball; image just names what it loaded.
-    image = "caddy-ratelimit:${pkgs.caddy.version}";
-    imageFile = caddyImage;
-
-    ports = [
-      "80:80"
-      "443:443"
-      # HTTP/3. The nftables input chain has to allow udp 443 for this to be
-      # more than decoration.
-      "443:443/udp"
-
-      # The tailnet listeners. Published on 0.0.0.0 like everything else and
-      # kept private the same way dozzle:8080 always has been — neither port is
-      # in the firewall's public allow-lists, so only `iifname tailscale0
-      # accept` reaches them. If that ever slips, the https one still aborts
-      # every peer that is neither tailnet nor kuma; see `tailnetCidr`.
-      "${toString tailnetHttpPort}:${toString tailnetHttpPort}"
-      "${toString tailnetHttpsPort}:${toString tailnetHttpsPort}"
-      # HTTP/3 on the tailnet listener. The firewall redirects tailscale0's
-      # udp 443 here, and the tailnet sites advertise `h3=":443"` (see the
-      # Alt-Svc override above), so every tailnet client takes that path —
-      # including a browser still holding the public listener's `h3=":443"`.
-      # Kept private like its tcp twin: in neither allow-list.
-      "${toString tailnetHttpsPort}:${toString tailnetHttpsPort}/udp"
-    ];
-
-    volumes = [
-      "${caddyfile}:/etc/caddy/Caddyfile:ro"
-      "/var/lib/acme/${domain}:${certDir}:ro"
-      # Read-only, and written only by workflow jobs. Docker creates the volume
-      # empty on first start, so every pages URL 404s until something publishes.
-      "${pagesVolume}:${pagesRoot}:ro"
-      # Only the public half; the key never enters this container.
-      "/var/lib/kuma-client-cert/cert.pem:${kumaClientCert}:ro"
-    ];
-
-    networks = [ proxyNetwork ];
-
-    extraOptions = [
-      # A fixed address, so the firewall can DNAT tailnet 80/443 straight to
-      # caddy and keep the client's address (#43). See `infra.caddyIPv4`.
-      "--ip=${config.infra.caddyIPv4}"
-
-      # Not root. The certificate directory is group-owned by `caddy` (see
-      # modules/acme.nix), so this account reads exactly those files and
-      # nothing else on the host.
-      "--user=${id}:${id}"
-
-      "--read-only"
-      "--security-opt=no-new-privileges:true"
-
-      # NET_BIND_SERVICE is NOT for binding: docker sets
-      # net.ipv4.ip_unprivileged_port_start=0, so any uid may bind 80 and 443.
-      # It is here because /usr/bin/caddy carries a file capability, and the
-      # kernel refuses to exec such a binary when the bounding set is empty —
-      # `--cap-drop=ALL` alone fails with "exec: operation not permitted"
-      # before caddy runs at all.
-      "--cap-drop=ALL"
-      "--cap-add=NET_BIND_SERVICE"
-
-      # /data and /config were named volumes, which a non-root container cannot
-      # write because docker creates them root-owned. They are ephemeral here
-      # instead: with certificates supplied by acme and the admin API off, that
-      # storage holds OCSP staples and an autosave, both re-derived on start.
-      # uid/gid rather than mode=1777, so nothing in the container is
-      # world-writable.
-      "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m,uid=${id},gid=${id},mode=0700"
-      "--tmpfs=/data:rw,nosuid,nodev,size=16m,uid=${id},gid=${id},mode=0700"
-      "--tmpfs=/config:rw,nosuid,nodev,size=4m,uid=${id},gid=${id},mode=0700"
-    ];
+  # A HOST ACCOUNT now, at the same uid the container ran as, so everything it
+  # owned (the pages volume's files, the certificate group) still matches.
+  users.users.caddy = {
+    isSystemUser = true;
+    uid = config.infra.serviceId.caddy;
+    group = "caddy";
   };
 
   # THE SPLIT-DNS RESOLVER. Answers exactly the half-public names with the
@@ -1241,6 +1151,91 @@ in
   };
 
   systemd.services = {
+    caddy = {
+      description = "Caddy, the TLS terminator";
+      wantedBy = [ "multi-user.target" ];
+      # acme writes the certificate before anything can serve it. Without this a
+      # first boot starts caddy against an empty directory and it exits.
+      after = [
+        "network-online.target"
+        "acme-${domain}.service"
+      ];
+      wants = [
+        "network-online.target"
+        "acme-${domain}.service"
+      ];
+
+      environment = {
+        XDG_CONFIG_HOME = "/var/lib/caddy/config";
+        XDG_DATA_HOME = "/var/lib/caddy/data";
+      };
+
+      serviceConfig = {
+        ExecStart = "${caddyWithRateLimit}/bin/caddy run --config ${caddyfile} --adapter caddyfile";
+        Restart = "always";
+        RestartSec = 5;
+
+        User = "caddy";
+        Group = "caddy";
+
+        # Holds OCSP staples and an autosave, both re-derived on start; the
+        # certificates come from acme and the admin API is off.
+        StateDirectory = "caddy";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+
+        # Read-only, and written only by pages-pull. The volume lives under
+        # /var/lib/docker, which caddy's uid cannot traverse; systemd mounts it
+        # as root before dropping to caddy. `-`: a missing volume means every
+        # pages URL 404s, not that caddy and every site with it fails to start.
+        BindReadOnlyPaths = [ "-/var/lib/docker/volumes/${pagesVolume}/_data:${pagesRoot}" ];
+
+        # 80 and 443 and nothing else privileged.
+        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        NoNewPrivileges = true;
+
+        # It sees the store, its state directory, the certificates (group
+        # `caddy`, modules/acme.nix), kuma's public certificate and the pages
+        # mount above, read-only except its state. Nothing in /home, no devices.
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RemoveIPC = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+          "AF_NETLINK"
+        ];
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+          "~@resources"
+        ];
+
+        # The container's ceiling, kept (modules/containers/default.nix).
+        MemoryMax = "512M";
+        # Every client connection is a file descriptor.
+        LimitNOFILE = 1048576;
+      };
+    };
+
     # KUMA'S CLIENT CERTIFICATE, the one identity the tailnet listener accepts
     # from off the tailnet (see `tailnetCidr`). Generated here once rather than
     # kept in sops: nothing but kuma needs the key, and kuma keeps its own copy
@@ -1254,11 +1249,11 @@ in
     # as Cert and Key and Cert also as CA. A monitor without it is aborted.
     #
     # ponytail: ten years and no rotation. Rotate by deleting the directory,
-    # `systemctl restart kuma-client-cert docker-caddy`, then re-pasting into kuma.
+    # `systemctl restart kuma-client-cert caddy`, then re-pasting into kuma.
     kuma-client-cert = {
       description = "Generate kuma's client certificate for caddy's tailnet listener";
-      requiredBy = [ "docker-caddy.service" ];
-      before = [ "docker-caddy.service" ];
+      requiredBy = [ "caddy.service" ];
+      before = [ "caddy.service" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
@@ -1278,13 +1273,6 @@ in
         # The cert is public and caddy's uid must read it; the key stays 0600.
         chmod 0644 cert.pem
       '';
-    };
-
-    # acme writes the certificate before anything can serve it. Without this a
-    # first boot starts caddy against an empty directory and it exits.
-    docker-caddy = {
-      after = [ "acme-${domain}.service" ];
-      wants = [ "acme-${domain}.service" ];
     };
   };
 }

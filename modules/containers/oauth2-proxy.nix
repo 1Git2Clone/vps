@@ -57,6 +57,8 @@ in
 
   virtualisation.oci-containers.containers.oauth2-proxy = {
     image = "oauth2-proxy:${pkgs.oauth2-proxy.version}";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.oauth2-proxy}:4180" ];
     imageFile = image;
 
     environmentFiles = [ config.sops.templates."oauth2-proxy.env".path ];
@@ -65,10 +67,11 @@ in
       "--http-address=0.0.0.0:4180"
       # Nothing behind auth.<domain> itself: signed in, it answers 200 empty.
       "--upstream=static://200"
-      # X-Forwarded-* believed from caddy's pinned address only, not from
+      # X-Forwarded-* believed from the bridge gateway only, which is where
+      # caddy's requests arrive from since it runs on the host; not from
       # every container that shares the bridge.
       "--reverse-proxy=true"
-      "--trusted-proxy-ip=${config.infra.caddyIPv4}"
+      "--trusted-proxy-ip=${config.infra.proxyGateway}"
 
       "--redirect-url=https://auth.${domain}/oauth2/callback"
       # The session and CSRF cookies go to every <name>.<domain>, which is

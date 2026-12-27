@@ -190,16 +190,17 @@ challenge and each deny with the client address.
 ## Client addresses
 
 Every upstream's TCP peer is caddy, so the real client address exists in one
-place: **caddy's access log**, `journalctl -u docker-caddy`, one JSON line per
+place: **caddy's access log**, `journalctl -u caddy`, one JSON line per
 request on every site, Authorization and Cookie redacted. Start an audit there.
 
 Caddy is also the only source of client-identity headers. It overwrites
 `X-Forwarded-For` and strips `X-Real-IP`, `True-Client-IP` and `Remote-User`
 on every site, so an upstream that trusts caddy cannot be handed an identity by
 the client. Two upstreams do trust it, both for the docker range `172.16.0.0/12`.
-Caddy's proxy-network address is pinned now (#43, `infra.caddyIPv4`,
-172.18.0.2), so both could trust that one address instead; they have not been
-narrowed yet:
+caddy runs on the host since 2026-12-27 and its requests reach a container from
+the proxy network's gateway, `172.18.0.1` (`infra.proxyGateway`), which is
+the one address admin, oauth2-proxy and SillyTavern trust; these two have not
+been narrowed to it yet:
 
 - **forgejo** — `REVERSE_PROXY_TRUSTED_PROXIES`, address only.
 - **webmail** — Apache `mod_remoteip`, so the access log and Roundcube's

@@ -16,7 +16,7 @@ silently issue a second lineage under a new name.
   certificate needs an A record or a reachable port 80 — which is why the apex
   itself can be on it, and why the tailnet-only names are ordinary SANs.
 - The cert directory is group-owned by `caddy` (not `acme`), so the
-  unprivileged caddy container reads it by group membership rather than by
+  unprivileged caddy service reads it by group membership rather than by
   `CAP_DAC_OVERRIDE`, which it drops. `reloadServices` restarts caddy and the
   mailserver after a renewal.
 - **Every site emits HSTS.** Caddy adds nothing of the sort on its own, and

@@ -45,16 +45,19 @@ in
 
   virtualisation.oci-containers.containers.sillytavern = {
     image = "ghcr.io/sillytavern/sillytavern:1.19.0@sha256:eef27ff0c7961f1a2f488400f581f48ff38f8b910c5d3b8d389138d71791bb14";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.sillytavern}:8000" ];
 
-    # No published port. Only Caddy's fixed proxy-network address may connect;
-    # forwarded client IPs are deliberately not used for this allow-list.
+    # Only the proxy network's gateway may connect, which is where caddy's
+    # requests arrive from through the loopback port below; forwarded client
+    # IPs are deliberately not used for this allow-list.
     networks = [ config.infra.proxyNetwork ];
     environment = {
       NODE_ENV = "production";
       SILLYTAVERN_LISTEN = "true";
       SILLYTAVERN_PORT = "8000";
       SILLYTAVERN_WHITELISTMODE = "true";
-      SILLYTAVERN_WHITELIST = builtins.toJSON [ config.infra.caddyIPv4 ];
+      SILLYTAVERN_WHITELIST = builtins.toJSON [ config.infra.proxyGateway ];
       SILLYTAVERN_ENABLEFORWARDEDWHITELIST = "false";
       SILLYTAVERN_WHITELISTDOCKERHOSTS = "false";
       SILLYTAVERN_ENABLEUSERACCOUNTS = "true";

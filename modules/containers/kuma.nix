@@ -53,6 +53,8 @@ in
   virtualisation.oci-containers.containers.kuma = {
     # Bump with: curl -sS 'https://hub.docker.com/v2/repositories/louislam/uptime-kuma/tags?page_size=20&ordering=last_updated'
     image = "louislam/uptime-kuma:2.5.11@sha256:7554dba313c84e44fee921ef3b5626ba1c711e412e82815e8c957517026112a9";
+    # Loopback only, for caddy on the host; see infra.loopbackPorts.
+    ports = [ "127.0.0.1:${toString config.infra.loopbackPorts.kuma}:3001" ];
     volumes = [ "kuma_data:/app/data" ];
     networks = [ proxyNetwork ];
 

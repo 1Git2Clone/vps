@@ -11,6 +11,7 @@ unflattering. A postmortem that only lists what went well is a press release.
 | Date       | Title                                                                                             | One-line cause                                                                                                     |
 | ---------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | 2026-09-16 | [A dependency window that took the box down for six minutes](2026-09-16-flake-update-rollback.md) | a three-second transient in one non-critical container made deploy-rs abort, and the abort stopped every container |
+| 2026-12-27 | [Every tailnet vhost aborted](2026-12-27-tailnet-vhosts-aborted.md)                               | Docker 29.10 rewrote the source of tailnet traffic DNAT'd to caddy; caddy left Docker                              |
 
 The structural lesson from that one is in
 [Failure modes](../../operations/recovery.md#the-abort-that-was-worse-than-the-failure):
