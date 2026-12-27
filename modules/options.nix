@@ -40,7 +40,6 @@ in
         "status"
         "search"
         "pages"
-        "crafts"
         "compress"
         "docs"
         # Tailnet-only vhosts. They belong on the same certificate as the rest
@@ -88,41 +87,6 @@ in
       '';
     };
 
-    runnerIPv4s = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = {
-        forgejo-runner = "46.225.61.172";
-      };
-      description = ''
-        The CI runners' public IPv4s. Consumed by modules/firewall.nix, which
-        emits one `ip daddr <addr> tcp dport 22 ct state new accept` per entry
-        into the OUTPUT chain: that chain is policy-drop, so `ssh -J vps
-        root@<runner>` -- the runners' only admin path, since they are
-        deliberately off the tailnet -- does not leave this box without it.
-
-        KEYED BY HETZNER SERVER NAME, matching tofu's var.runner_ipv4s. An
-        attrset rather than a list because an address on its own says nothing
-        about which box it belongs to, and a bare list invites being correlated
-        by index with some other list — which stays silently wrong when an
-        entry is removed from the middle. Rules are emitted in key order, so
-        the rendered ruleset does not churn when an entry is added.
-
-        Adding a runner means an entry here AND one in tofu's
-        var.runner_ipv4s: the cloud firewall and this ruleset are each what
-        survives a misconfiguration of the other, so a rule in one alone is not
-        sufficient.
-
-        Bare addresses, not CIDRs. nftables `ip daddr` takes either, and
-        keeping the two spellings distinct makes it obvious at a glance which
-        list a value was copied from.
-
-        Owned by tofu and copied here, same as publicIPv4: if an address
-        changes, tofu changes first and this follows. A runner's address
-        changes whenever its box is replaced, which `user_data` being
-        replace-forces-new means happens on every identity rotation.
-      '';
-    };
-
     acmeEmail = lib.mkOption {
       type = lib.types.str;
       default = "ivan@hu-tao.dev";
@@ -163,8 +127,6 @@ in
         admin = 10087;
         # Already on 127.0.0.1:4533 before caddy left docker.
         navidrome = 4533;
-        # Forgejo's pages webhook; not proxied by caddy (see loopbackClients).
-        pages-hook = 9000;
         # Minecraft: the worlds' game and RCON ports (rootless podman via
         # pasta) and minecraft-scaler.
         minecraft-scaler = 25580;
@@ -204,8 +166,6 @@ in
           # Its git hooks call its own internal API on LOCAL_ROOT_URL.
           "forgejo"
         ];
-        # The pages webhook's one sender. caddy has no site for it.
-        pages-hook = [ "forgejo" ];
         minecraft-scaler = [
           "mc-router"
           "admin"
@@ -252,24 +212,6 @@ in
         browser that still tries http first lands on the PUBLIC :80 listener,
         which has no site for these names and answers 404 — the confusing
         failure, not the obvious one.
-      '';
-    };
-
-    cacheProxyPort = lib.mkOption {
-      type = lib.types.port;
-      default = 34567;
-      description = ''
-        The Actions cache proxy port, shared by the two things that must agree
-        on it and would otherwise only agree by comment: the runner's own
-        `cache.proxy_port` (modules/runner/default.nix — job containers reach
-        the cache here via ACTIONS_CACHE_URL), and the runner's firewall
-        (modules/runner/firewall.nix — an input rule has to admit exactly this
-        port from the podman bridges).
-
-        Fixed rather than left at the runner's default (random), because a
-        firewall rule cannot name a port the daemon chooses at startup. Same
-        number as the VPS runner's cache port, so it means the same thing on
-        both boxes.
       '';
     };
 

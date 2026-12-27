@@ -23,8 +23,6 @@
 #     instead of waiting out its wake timeout on a world that is not coming.
 #
 # `holdFile` stops every start outright; modules/backups.nix uses it.
-#
-# Exercised end to end by tests/minecraft-cap.nix.
 {
   config,
   lib,

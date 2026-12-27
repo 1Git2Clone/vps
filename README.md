@@ -27,12 +27,11 @@ nothing to remember to run.
 .
 ├── configuration.nix     # the import list, nothing else
 ├── disk-config.nix       # disko layout + the local QEMU VM
-├── flake.nix             # vps, vps-hetzner and runner-hetzner
+├── flake.nix             # vps and vps-hetzner
 ├── .pre-commit-config.yaml  # the checks, shared by the commit hook and CI
 ├── .markdownlint-cli2.yaml  # what the markdown linter checks, and what it skips
 ├── .github/workflows/    # CI, pages, option packs and Modrinth, run on the GitHub mirror
 ├── docs/                 # the handbook — mdBook source in docs/src/
-├── runner/               # the CI runner's own configuration.nix
 ├── tests/                # VM and network tests behind checks.*
 ├── packs/                # the Minecraft worlds' modpacks (packwiz), see the handbook
 ├── renovate.json5        # this repo's Renovate config
@@ -48,10 +47,8 @@ nothing to remember to run.
 │   ├── syncthing.nix     # tailnet-only, /home/hutao/syncthing
 │   ├── tarpit.nix        # endlessh-go on 222/2022/22222, and its prometheus
 │   ├── pages-pull.nix    # fetches published artifacts into the pages volume
-│   ├── pages-hook.nix    # webhook receiver that triggers pages-pull
 │   ├── renovate.nix      # daily Renovate run, on the host
 │   ├── boot.nix hardware.nix ids.nix networking.nix nix.nix users.nix
-│   ├── runner/           # everything only the CI runner has
 │   └── containers/       # one module per service
 └── tofu/                 # hcloud server + edge firewall, Cloudflare DNS
 ```
@@ -59,7 +56,7 @@ nothing to remember to run.
 ## The handbook
 
 Everything below is the short version. The long version — how a packet reaches
-a service, why the CI runner is a separate machine, what to do when a deploy
+a service, what to do when a deploy
 aborts — is in `docs/`, published at
 **<https://docs.hu-tao.dev/>**.
 
@@ -71,7 +68,6 @@ nix run .#docs -- --open   # writes the mermaid assets first, then serves
 | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [Network and trust boundaries](docs/src/architecture/network.md) | the three doors, input vs forward, why there is no private network |
 | [The tailnet policy](docs/src/architecture/tailnet.md)           | what a tailnet peer may reach, and why tags are the only lever     |
-| [CI runner isolation](docs/src/architecture/runner.md)           | the seven layers, the one-way rule, the six-path allow-list        |
 | [The service stack](docs/src/architecture/services.md)           | what runs, and how each thing is reached                           |
 | [Deploying](docs/src/operations/deploying.md)                    | the everyday path, and the circuit breaker behind it               |
 | [CI and validation](docs/src/operations/ci.md)                   | what each forge checks and how to run the Minecraft startup test   |
@@ -107,7 +103,6 @@ game will not start, is
 ```sh
 nix develop                       # the shell everything below assumes
 deploy .#vps                      # the VPS; wrapped in a one-shot ssh-agent,
-deploy .#runner-forgejo-runner    # see docs/src/operations/deploying.md
 
 QEMU_OPTS="-vnc :0" nix run .#default    # the whole system, locally
 nix develop -c pre-commit install        # once per clone
@@ -153,8 +148,8 @@ else — the unit text is byte-identical and `switch-to-configuration` finds no
 unit to restart. The container keeps the old value in its environment until
 something unrelated recreates it, which can be weeks. `restartUnits` on the
 template is the fix: sops-nix diffs the rendered file and restarts only on a
-real change, so no-op deploys still don't bounce the service. `navidrome.env`
-and `pages-hook.env` do this; the older env templates predate it.
+real change, so no-op deploys still don't bounce the service. `navidrome.env` does
+this; the older env templates predate it.
 
 **The two firewalls must both allow a port.** `tofu/modules/hetzner-firewall` is
 the edge and `modules/firewall.nix` is the host. Each is what survives a
@@ -198,13 +193,8 @@ Beyond what the Ansible vault held, this port needs:
 | `oauth2_proxy/*`                                      | the Forgejo sign-in gate's OIDC client (id and secret) and cookie secret; `secrets.example.yaml` says how to make each                                                                                   |
 | `serenity/db_password`                                | one password, two consumers: `ALTER ROLE` in postgres and the pgbouncer userlist, both rendered from this key                                                                                            |
 | `navidrome/lastfm/api_key`, `navidrome/lastfm/secret` | one Last.fm application registration, reaching the container as `ND_LASTFM_APIKEY` / `ND_LASTFM_SECRET`. Enables scrobbling server-side; each user still links their own account under Personal Settings |
-| `renovate/token`, `renovate/github_com_token`         | Renovate's bot account and its github.com rate-limit token. Host-side on purpose, so the CI runner never holds a token that can write across every repo                                                  |
-| `forgejo/system_webhooks/pages_pull/secret`           | the HMAC the pages-hook receiver verifies. Must match the system webhook's Secret field, which is set by hand in Forgejo                                                                                 |
+| `renovate/token`, `renovate/github_com_token`         | Renovate's bot account and its github.com rate-limit token. Host-side                                                                                                                                    |
 | `syncthing/gui_password`                              | the syncthing GUI login, declared rather than inherited from the old box's config                                                                                                                        |
-
-The Actions runner's credential is **not** in this set. It lives on the runner
-box, delivered through Hetzner user-data, and that host holds no age key at all
-— see [Secrets](docs/src/architecture/secrets.md).
 
 `acme_email` is **gone** from the secret set: `security.acme` needs it at
 evaluation time and a registration contact is not a credential. It is

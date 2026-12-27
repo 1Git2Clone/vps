@@ -58,7 +58,7 @@
 #     mc-router's. It cannot start or stop anything but the worlds.
 #
 #   * RELOAD MC-ROUTER'S ALLOWLIST after a whitelist change, when nobody is on
-#     (the restart drops everyone). Like pages-hook, the container only
+#     (the restart drops everyone). The page only
 #     touches a file; a .path unit on the host does the restart as root.
 {
   config,

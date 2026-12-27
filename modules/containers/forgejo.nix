@@ -15,9 +15,6 @@ in
 {
   users.users.forgejo.uid = config.infra.serviceId.forgejo;
 
-  # The pages webhook URL stored in Forgejo is http://pages-hook:9000/...
-  networking.hosts."127.0.0.1" = [ "pages-hook" ];
-
   services.forgejo = {
     enable = true;
     package = pkgs.forgejo; # the default is the 15.x LTS; we run 17
@@ -76,7 +73,6 @@ in
       oauth2_client.ENABLE_AUTO_REGISTRATION = false;
       # A host name, not 127.0.0.1; the firewall limits Forgejo's uid to its
       # own port and the hook's on loopback.
-      webhook.ALLOWED_HOST_LIST = "pages-hook";
     };
   };
 }

@@ -58,38 +58,6 @@
         owner = "hutao";
       };
 
-      # === Forgejo ===
-      # NOTHING HERE. The runner secret used to live at forgejo/runners, read
-      # by the in-container runner on this box. That runner is gone and the key
-      # has no reader left, so the declaration is removed rather than kept
-      # "just in case": a declared sops secret is decrypted onto this machine
-      # at activation, and a credential nothing consumes is pure exposure.
-      #
-      # The key may stay in secrets.yaml as operator inventory — sops-nix only
-      # looks up what is declared here, so an extra key costs nothing. The CI
-      # runners on their own boxes cannot read this file at all: they hold no
-      # age key and decrypt nothing, asserted by checks.runner-has-no-secrets.
-      # Each one gets its uuid+secret from its own Hetzner user_data, or from a
-      # file staged at install for a box that predates that mechanism. See
-      # modules/runner/identity.nix.
-
-      # HMAC secret for the Forgejo SYSTEM webhook that pokes pages-pull, set by
-      # hand in Site Administration → Integrations → Webhooks. The same string
-      # has to be in both places; nothing can check that for you, and a mismatch
-      # shows up as a 403 in `journalctl -u pages-hook` and as a failed delivery
-      # in the hook's own history — loud in two places, which is the best
-      # available when one of them is a web form.
-      #
-      # NESTED UNDER system_webhooks/<name>/ rather than flat, because a system
-      # webhook is a THING THERE CAN BE SEVERAL OF: /admin/hooks fires for every
-      # repository on the instance, so the next one is a sibling here rather
-      # than a second flat key that happens to start with the same word. `secret`
-      # is a leaf under the hook's own name for the same reason — a hook may
-      # later need more than one value.
-      forgejo_system_webhooks_pages_pull_secret = {
-        key = "forgejo/system_webhooks/pages_pull/secret";
-      };
-
       # === Pages ===
       # pages-pull downloads this repo's `pages` artifact from the GitHub
       # mirror; GitHub requires a token for that even on a public repo.
