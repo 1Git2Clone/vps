@@ -248,7 +248,7 @@ ssh -t -p 2222 hutao@vps '
   sudo ls /run/secrets | wc -l         # want: 31
   sudo docker ps --format "{{.Names}} {{.Status}}"
   for u in caddy forgejo mailserver webmail kuma navidrome searxng pages-hook mc-router \
-           grafana tempo dozzle cloudflared serenity-bot-0 serenity-redis; do
+           grafana tempo serenity-bot-0 serenity-redis; do
     echo "$u restarts=$(systemctl show -p NRestarts --value docker-$u)"
   done
   systemctl is-active postgresql pgbouncer serenity-bot-image minecraft-scaler'

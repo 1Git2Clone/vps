@@ -98,9 +98,6 @@ let
   # since nothing runs at its ceiling at once. A container that OOM-loops
   # in normal use means raise its number here.
   memoryLimits = {
-    anubis = "512m";
-    cloudflared = "256m";
-    dozzle = "256m";
     forgejo = "2g";
     grafana = "2g";
     kuma = "512m";
@@ -108,7 +105,6 @@ let
     admin = "64m";
     mc-router = "128m";
     navidrome = "512m";
-    oauth2-proxy = "128m";
     pages-hook = "128m";
     searxng = "512m";
     serenity-bot-0 = "2g";
@@ -158,8 +154,6 @@ in
   imports = [
     ./anubis.nix
     ./caddy.nix
-    ./cloudflared.nix
-    ./dozzle.nix
     ./forgejo.nix
     ./grafana.nix
     ./kuma.nix

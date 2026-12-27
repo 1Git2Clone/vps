@@ -118,7 +118,7 @@ let
   # commitment anyone else has to honour.
   #
   # On the tailnet sites too: same certificate, same https, and a browser that
-  # has pinned dozzle.<domain> is a browser that cannot be walked onto the
+  # has pinned grafana.<domain> is a browser that cannot be walked onto the
   # plaintext listener. The http->https redirect block at the bottom of this
   # file deliberately does NOT carry it — a browser ignores HSTS on a plaintext
   # response, so it would be decoration.
@@ -580,14 +580,6 @@ let
       tailnet = true;
       healthPath = "/healthz";
       forgejoOrg = config.infra.adminOrg;
-    }
-    {
-      host = "dozzle.${domain}";
-      upstream = "127.0.0.1:${toString loopbackPorts.dozzle}";
-      tailnet = true;
-      healthPath = "/healthcheck";
-      # Tailnet members reach 443 (tailscale-policy.hujson); this keeps it to you.
-      forgejoLogin = [ ];
     }
     {
       # status.<domain> AGAIN, on the tailnet listener and with /socket.io/
@@ -1170,7 +1162,7 @@ in
         XDG_DATA_HOME = "/var/lib/caddy/data";
       };
 
-      serviceConfig = {
+      serviceConfig = config.infra.hardening // {
         ExecStart = "${caddyWithRateLimit}/bin/caddy run --config ${caddyfile} --adapter caddyfile";
         Restart = "always";
         RestartSec = 5;
@@ -1182,7 +1174,6 @@ in
         # certificates come from acme and the admin API is off.
         StateDirectory = "caddy";
         StateDirectoryMode = "0700";
-        UMask = "0077";
 
         # Read-only, and written only by pages-pull. The volume lives under
         # /var/lib/docker, which caddy's uid cannot traverse; systemd mounts it
@@ -1190,44 +1181,14 @@ in
         # pages URL 404s, not that caddy and every site with it fails to start.
         BindReadOnlyPaths = [ "-/var/lib/docker/volumes/${pagesVolume}/_data:${pagesRoot}" ];
 
-        # 80 and 443 and nothing else privileged.
+        # The shared sandbox (modules/hardening.nix) plus exactly two
+        # loosenings: binding 80 and 443, and netlink, which Go's interface
+        # listing uses. It sees the store, its state directory, the
+        # certificates (group `caddy`, modules/acme.nix), kuma's public
+        # certificate and the pages mount above. Nothing in /home, no devices.
         AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
         CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-        NoNewPrivileges = true;
-
-        # It sees the store, its state directory, the certificates (group
-        # `caddy`, modules/acme.nix), kuma's public certificate and the pages
-        # mount above, read-only except its state. Nothing in /home, no devices.
-        ProtectSystem = "strict";
-        ProtectHome = true;
-        PrivateTmp = true;
-        PrivateDevices = true;
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectKernelLogs = true;
-        ProtectControlGroups = true;
-        ProtectClock = true;
-        ProtectHostname = true;
-        ProtectProc = "invisible";
-        ProcSubset = "pid";
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        RestrictSUIDSGID = true;
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
-        RemoveIPC = true;
-        RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-          "AF_UNIX"
-          "AF_NETLINK"
-        ];
-        SystemCallArchitectures = "native";
-        SystemCallFilter = [
-          "@system-service"
-          "~@privileged"
-          "~@resources"
-        ];
+        RestrictAddressFamilies = config.infra.hardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
 
         # The container's ceiling, kept (modules/containers/default.nix).
         MemoryMax = "512M";

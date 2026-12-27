@@ -38,10 +38,18 @@ let
     addr: "ip daddr ${addr} tcp dport 22 ct state new accept"
   ) (lib.attrValues config.infra.runnerIPv4s);
 
-  # The containers' loopback ports (infra.loopbackPorts), for the output
-  # chain's default-deny below.
-  loopbackPorts = lib.concatMapStringsSep ", " toString (
-    lib.unique (lib.attrValues config.infra.loopbackPorts)
+  # One rule per loopback port (infra.loopbackPorts): only the uids in
+  # infra.loopbackClients may open it, caddy's alone by default. Same
+  # indentation technique as runnerSshRules above.
+  loopbackRules = lib.concatStringsSep "\n          " (
+    lib.mapAttrsToList (
+      name: port:
+      let
+        clients = config.infra.loopbackClients.${name} or [ "caddy" ];
+        uids = lib.concatMapStringsSep ", " (c: toString config.infra.serviceId.${c}) clients;
+      in
+      "meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst ${toString port} meta skuid != { ${uids} } counter name loopback_refused reject with tcp reset"
+    ) config.infra.loopbackPorts
   );
 in
 
@@ -289,10 +297,11 @@ in
         chain output {
           type filter hook output priority filter; policy drop;
 
-          # THE CONTAINERS' LOOPBACK PORTS ARE CADDY'S ALONE. Each backend
-          # caddy proxies to is published on 127.0.0.1 (infra.loopbackPorts),
-          # and only caddy's uid may open a connection to one; any other
-          # process on the host, root included, gets a reset. So a compromised
+          # THE LOOPBACK PORTS ARE CADDY'S ALONE, unless listed. Each backend
+          # caddy proxies to listens on 127.0.0.1 (infra.loopbackPorts), and
+          # only the uids in infra.loopbackClients may open one, caddy's by
+          # default; any other process on the host, root included, gets a
+          # reset. So a compromised
           # host service cannot walk into forgejo or webmail behind caddy's
           # back, past Anubis and the sign-in.
           #
@@ -301,7 +310,7 @@ in
           # daddr and dport are already the container's by this hook.
           #
           # tests/loopback-isolation.nix runs this exact ruleset.
-          meta l4proto tcp ct state new ct original ip daddr 127.0.0.1 ct original proto-dst { ${loopbackPorts} } meta skuid != ${toString config.infra.serviceId.caddy} counter name loopback_refused reject with tcp reset
+          ${loopbackRules}
 
           oifname lo accept
           ct state { established, related } accept

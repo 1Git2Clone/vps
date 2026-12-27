@@ -223,8 +223,6 @@
         webmail = 10085;
         searxng = 10086;
         admin = 10087;
-        # Already published on 0.0.0.0:8080 for the tailnet, so caddy uses it.
-        dozzle = 8080;
         # Already on 127.0.0.1:4533 before caddy left docker.
         navidrome = 4533;
       };
@@ -239,6 +237,24 @@
         whatever the firewall says. The 10080 block is clear of the host's own
         listeners (grafana 3000, tempo 3200/4317/4318, prometheus 9090,
         syncthing 8384, pgbouncer 6432).
+      '';
+    };
+
+    loopbackClients = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+      default = {
+        # The sign-in's token exchange and key fetch, which must not hairpin
+        # through caddy and Anubis (see containers/oauth2-proxy.nix).
+        forgejo = [
+          "caddy"
+          "oauth2-proxy"
+        ];
+      };
+      description = ''
+        Which service accounts may open each `loopbackPorts` port, by name
+        in `infra.serviceId`. A port not listed here is caddy's alone. The
+        firewall's output chain refuses every other uid, root included
+        (modules/firewall.nix, tests/loopback-isolation.nix).
       '';
     };
 

@@ -15,7 +15,7 @@ Two kinds of consumer:
 - **`sops.templates.*`** — a rendered file mixing secrets with literal text,
   for things that want `KEY=value` or a whole config file: most env files here
   (`grep -rn sops.templates modules` lists all sixteen), the pgbouncer userlist,
-  dozzle's `users.yml` — and the tailnet auth key, which is the interesting one.
+  mail's DKIM key — and the tailnet auth key, which is the interesting one.
 
 **Every key in `secrets.nix` must exist in `secrets.yaml`**, or
 `sops-install-secrets` fails during activation. This is validated at _build_
@@ -70,8 +70,8 @@ flowchart TB
     broken ~~~ ok
 
     subgraph ok["✓ two fixes"]
-        f1["copy to a stable path first<br/><code>dozzle-users.service</code><br/><code>mailserver-dkim.service</code>"]
-        f2["pass as an env file<br/>docker re-reads at container start<br/>oauth2-proxy · cloudflared"]
+        f1["copy to a stable path first<br/><code>mailserver-dkim.service</code>"]
+        f2["pass as an env file<br/>read at start<br/>oauth2-proxy (systemd EnvironmentFile)"]
     end
 ```
 

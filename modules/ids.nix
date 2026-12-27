@@ -82,6 +82,11 @@ in
       # The admin page. Owns /run/admin, where it signals the host (to restart
       # mc-router, so far), for the same reason as pages-hook.
       admin = 4;
+      # Native host services since 2026-12-27, each its own account (they ran
+      # as nobody in their containers). Stateless, so no file carries these yet.
+      anubis = 5;
+      oauth2-proxy = 6;
+      searxng = 7;
     };
 
     infra.serviceId = ids;
@@ -90,9 +95,9 @@ in
     # the host to own files. This is what lets security.acme chown the
     # certificate directory to `caddy` rather than to `acme`.
     #
-    # Groups only, deliberately: the uid lives inside a container and needs no
-    # host account, and declaring users here would put entries in /etc/passwd
-    # for accounts nothing on the host ever logs into.
+    # Groups only here. A container's uid needs no host account; a service
+    # that runs natively on the host (caddy, anubis, oauth2-proxy, searxng)
+    # declares its user next to its unit, at the uid from this table.
     users.groups = lib.mapAttrs (_: id: { gid = id; }) ids;
 
     assertions = [
