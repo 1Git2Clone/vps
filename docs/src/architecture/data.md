@@ -3,6 +3,7 @@
 ```mermaid
 flowchart TB
     vols[("docker volumes<br/>/var/lib/docker/volumes")]
+    native[("native state<br/>/var/lib/uptime-kuma")]
     pg["postgres (host service)"]
     reg["container images"]
     dumps[("pg_dumpall<br/>/var/backup/postgresql")]
@@ -18,6 +19,7 @@ flowchart TB
     dumps --> daily
     imgs --> daily
     vols --> daily
+    native --> daily
     mc -- "excluded from daily" --> weekly
     daily --> b2
     weekly --> b2
@@ -30,6 +32,11 @@ service added later is covered the moment it declares a volume. A backup that
 has to be told about each new service eventually stops covering one. The same
 rule shapes the other two paths: both are generated from what the configuration
 already declares, never from a hand-maintained list.
+
+The exception, for now: a service that leaves Docker leaves its volume, so its
+state directory is listed in `modules/backups.nix` by hand. So far that is
+`/var/lib/uptime-kuma` (kuma, since 2026-12-27). Each later move adds a line
+there in the same commit.
 
 postgres runs on the host, so its data is not under `docker/volumes`;
 `services.postgresqlBackup` writes a `pg_dumpall` (every database plus globals)

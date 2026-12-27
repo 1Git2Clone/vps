@@ -100,7 +100,6 @@ let
   memoryLimits = {
     forgejo = "2g";
     grafana = "2g";
-    kuma = "512m";
     mailserver = "1g";
     admin = "64m";
     mc-router = "128m";
