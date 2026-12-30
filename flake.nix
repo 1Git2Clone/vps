@@ -23,6 +23,11 @@
       url = "git+https://git.hu-tao.dev/hutao/mcopts";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Blunder Café's tip jar relay (modules/containers/jar-relay.nix).
+    jar-relay = {
+      url = "git+https://git.hu-tao.dev/hutao/rblx-chess?dir=relay&ref=feat/core-loop";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Official SillyTavern UI extensions. Sources are copied into its writable
     # state directory, and refreshed only when their lockfile pins change.
     st-promptinspect = {
@@ -91,6 +96,7 @@
             inputs.simple-nixos-mailserver.nixosModules.default
             # The packs' options go through mcopts; see packs/mrpack.nix.
             { _module.args.mcopts = mcopts.packages.${system}.default; }
+            { _module.args.jarRelay = inputs.jar-relay.packages.${system}.default; }
             {
               _module.args.sillytavernExtensions = {
                 Extension-PromptInspector = inputs.st-promptinspect;

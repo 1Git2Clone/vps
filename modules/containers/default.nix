@@ -20,6 +20,7 @@ in
     ./caddy.nix
     ./forgejo.nix
     ./grafana.nix
+    ./jar-relay.nix
     ./kuma.nix
     ./mailserver.nix
     ./admin.nix

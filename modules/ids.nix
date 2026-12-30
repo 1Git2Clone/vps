@@ -93,6 +93,8 @@ in
       serenity-bot = 14;
       uptime-kuma = 15;
       tempo = 16;
+      # Blunder Café's tip jar relay (containers/jar-relay.nix).
+      jar-relay = 17;
     };
 
     infra.serviceId = ids;

@@ -366,6 +366,14 @@ let
       host = "docs.${domain}";
       root = "${pagesRoot}/hutao/vps/docs";
     }
+    {
+      # Blunder Café's tip jar relay (containers/jar-relay.nix). Its only
+      # callers are Roblox game servers, so no Anubis: HttpService cannot
+      # solve a challenge, and every jar would read "couldn't look right now".
+      host = "relay.${domain}";
+      upstream = "127.0.0.1:${toString loopbackPorts.jar-relay}";
+      anubis = false;
+    }
 
     # ---- Tailnet-only, below this line -------------------------------------
     #
@@ -699,11 +707,15 @@ let
         # X-Real-Ip is what Anubis keys its challenge on, and it refuses a
         # request without one.
         #
+        # `anubis = false` turns it off for a site whose every caller is a
+        # program that can never pass a challenge (relay.: Roblox game
+        # servers). The rate limit still applies there.
+        #
         # ponytail: `{uri}` goes into `redir=` unescaped, so a challenged URL
         # loses its query string after the first `&` (Anubis's own documented
         # Caddy config does the same). Only the very first page a visitor lands
         # on is affected.
-        ++ lib.optionals (!(site.tailnet or false)) [
+        ++ lib.optionals (!(site.tailnet or false) && (site.anubis or true)) [
           "\t@anubisPage path /.within.website/*"
           "\thandle @anubisPage {"
           "\t\treverse_proxy ${loopback "anubis"} {"

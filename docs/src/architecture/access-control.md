@@ -8,6 +8,7 @@ supports.
 | grafana        | real login from sops; anonymous-Admin off, sign-up off                                                                                           |
 | minecraft RCON | password from sops, loopback only; one password per world (25575-25577). `minecraft-scaler` has no password: only mc-router's address reaches it |
 | serenity bot   | discord token + AI key + db password, all sops                                                                                                   |
+| jar-relay      | shared secret from sops in `x-relay-secret`, compared in constant time; no Anubis (its callers are Roblox game servers)                          |
 | **kuma**       | **no seeding mechanism** — the first visitor creates the admin account and the route then closes. Create it immediately after the first deploy.  |
 | admin          | members of the Forgejo org `infra.adminOrg`; each one's role is their highest team there. Holds every world's RCON password                      |
 | syncthing      | GUI password from sops via `guiPasswordFile`, declared rather than inherited                                                                     |

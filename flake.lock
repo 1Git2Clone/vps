@@ -176,6 +176,29 @@
         "type": "github"
       }
     },
+    "jar-relay": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "dir": "relay",
+        "lastModified": 1798658468,
+        "narHash": "sha256-pxD06vqw9IXtkOOP0IKPRAzj0WyB/CREBerLyxDm5e0=",
+        "ref": "feat/core-loop",
+        "rev": "c1b527754a378c9a937fc08f054658624607d285",
+        "revCount": 119,
+        "type": "git",
+        "url": "https://git.hu-tao.dev/hutao/rblx-chess"
+      },
+      "original": {
+        "dir": "relay",
+        "ref": "feat/core-loop",
+        "type": "git",
+        "url": "https://git.hu-tao.dev/hutao/rblx-chess"
+      }
+    },
     "mcopts": {
       "inputs": {
         "git-hooks": "git-hooks",
@@ -218,6 +241,7 @@
       "inputs": {
         "deploy-rs": "deploy-rs",
         "disko": "disko",
+        "jar-relay": "jar-relay",
         "mcopts": "mcopts",
         "nixpkgs": "nixpkgs",
         "simple-nixos-mailserver": "simple-nixos-mailserver",

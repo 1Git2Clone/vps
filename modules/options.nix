@@ -42,6 +42,7 @@ in
         "pages"
         "compress"
         "docs"
+        "relay"
         # Tailnet-only vhosts. They belong on the same certificate as the rest
         # because DNS-01 never needs a name to resolve publicly or a port to be
         # reachable — see modules/containers/caddy.nix.
@@ -123,6 +124,7 @@ in
         webmail = 10085;
         searxng = 10086;
         admin = 10087;
+        jar-relay = 10088;
         navidrome = 4533;
         # Minecraft: the worlds' game and RCON ports (rootless podman via
         # pasta) and minecraft-scaler.
