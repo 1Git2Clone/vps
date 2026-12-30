@@ -184,11 +184,11 @@
       },
       "locked": {
         "dir": "relay",
-        "lastModified": 1798658468,
-        "narHash": "sha256-pxD06vqw9IXtkOOP0IKPRAzj0WyB/CREBerLyxDm5e0=",
+        "lastModified": 1798661035,
+        "narHash": "sha256-ZNoCSKfYIjWJW/WwTbLpM/eitaL6FLNEgiITIJM/OFM=",
         "ref": "feat/core-loop",
-        "rev": "c1b527754a378c9a937fc08f054658624607d285",
-        "revCount": 119,
+        "rev": "888b2ce581c42b1dad19ca712f7af5ad8e0ec9a5",
+        "revCount": 121,
         "type": "git",
         "url": "https://git.hu-tao.dev/hutao/rblx-chess"
       },
