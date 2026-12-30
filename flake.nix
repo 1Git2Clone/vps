@@ -25,7 +25,7 @@
     };
     # Blunder Café's tip jar relay (modules/containers/jar-relay.nix).
     jar-relay = {
-      url = "git+https://git.hu-tao.dev/hutao/rblx-chess?dir=relay&ref=feat/core-loop";
+      url = "git+https://git.hu-tao.dev/hutao/jar-relay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Official SillyTavern UI extensions. Sources are copied into its writable

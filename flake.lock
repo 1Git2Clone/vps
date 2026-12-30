@@ -183,20 +183,17 @@
         ]
       },
       "locked": {
-        "dir": "relay",
-        "lastModified": 1798661035,
-        "narHash": "sha256-ZNoCSKfYIjWJW/WwTbLpM/eitaL6FLNEgiITIJM/OFM=",
-        "ref": "feat/core-loop",
-        "rev": "888b2ce581c42b1dad19ca712f7af5ad8e0ec9a5",
-        "revCount": 121,
+        "lastModified": 1798661036,
+        "narHash": "sha256-vnQvXDHc398uFYkxpJuSFNIrxQHf8s6NnDXTC9G1J/M=",
+        "ref": "refs/heads/main",
+        "rev": "0f8524ca4e1dd1188d4a8f70415ed0dc68715c2d",
+        "revCount": 2,
         "type": "git",
-        "url": "https://git.hu-tao.dev/hutao/rblx-chess"
+        "url": "https://git.hu-tao.dev/hutao/jar-relay"
       },
       "original": {
-        "dir": "relay",
-        "ref": "feat/core-loop",
         "type": "git",
-        "url": "https://git.hu-tao.dev/hutao/rblx-chess"
+        "url": "https://git.hu-tao.dev/hutao/jar-relay"
       }
     },
     "mcopts": {
